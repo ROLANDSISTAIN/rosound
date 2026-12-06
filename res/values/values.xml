@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+  <string name="app_name">RoSound</string>
+  <color name="prune">#4C1D63</color>
+  <style name="App" parent="@android:style/Theme.Material.NoActionBar">
+    <item name="android:windowBackground">@color/prune</item>
+    <item name="android:statusBarColor">@color/prune</item>
+    <item name="android:navigationBarColor">#3B1650</item>
+    <item name="android:colorAccent">#FFC857</item>
+    <item name="android:colorPrimary">@color/prune</item>
+    <item name="android:alertDialogTheme">@style/Dialog</item>
+  </style>
+  <style name="Dialog" parent="@android:style/Theme.Material.Dialog.Alert">
+    <item name="android:colorBackground">#5C2976</item>
+    <item name="android:colorBackgroundFloating">#5C2976</item>
+    <item name="android:colorAccent">#FFC857</item>
+  </style>
+</resources>

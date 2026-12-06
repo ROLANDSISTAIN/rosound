@@ -1,0 +1,862 @@
+package com.roland.musique;
+
+import android.Manifest;
+import android.app.AlertDialog;
+import android.content.DialogInterface;
+import android.net.Uri;
+import android.content.Intent;
+import android.content.pm.PackageManager;
+import android.graphics.Bitmap;
+import android.graphics.Typeface;
+import android.os.Build;
+import android.os.Bundle;
+import android.os.Handler;
+import android.text.Editable;
+import android.text.TextWatcher;
+import android.view.Gravity;
+import android.view.View;
+import android.view.ViewGroup;
+import android.widget.AdapterView;
+import android.widget.BaseAdapter;
+import android.widget.EditText;
+import android.widget.HorizontalScrollView;
+import android.widget.ImageButton;
+import android.widget.ImageView;
+import android.widget.LinearLayout;
+import android.widget.ListView;
+import android.widget.TextView;
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.LinkedHashSet;
+import java.util.Set;
+import java.util.Comparator;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+
+public class MainActivity extends Base {
+    private static final String[] TABS = {"TITRES", "PLAYLISTS", "ARTISTES", "ALBUMS", "DOSSIERS"};
+    private static final String[] SORTS = {"Titre", "Artiste", "Album", "Dossier", "Date d'ajout"};
+
+    /** A row is either a song or a group (artist, album, folder, playlist). */
+    private static class Row {
+        Song song;
+        String name, sub;
+        List<Song> content;
+        String playlist;
+    }
+
+    private final List<Row> rows = new ArrayList<Row>();
+    private final List<Song> visible = new ArrayList<Song>();
+    private final Handler h = new Handler();
+    private final ExecutorService art = Executors.newSingleThreadExecutor();
+    private int tab = 0;
+    private Row open;                        // group being browsed
+    private String query = "";
+    private LinearLayout tabs, mini;
+    private TextView header, miniTitle, miniArtist, status;
+    private ImageView miniArt;
+    private ImageButton miniPlay;
+    private EditText search;
+    private ListView list;
+    private Adapter adapter;
+    private long shown = -1;
+    private final Set<Long> picked = new LinkedHashSet<Long>();
+    private boolean picking;
+    private LinearLayout selection;
+    private TextView count;
+    private volatile boolean fetching;
+
+    @Override protected void onCreate(Bundle b) {
+        super.onCreate(b);
+        Store.init(this);
+        build();
+        String read = Build.VERSION.SDK_INT >= 33 ? "android.permission.READ_MEDIA_AUDIO"
+                : Manifest.permission.READ_EXTERNAL_STORAGE;
+        if (checkSelfPermission(read) == PackageManager.PERMISSION_GRANTED) reload();
+        else requestPermissions(Build.VERSION.SDK_INT >= 33
+                ? new String[]{read, "android.permission.POST_NOTIFICATIONS"} : new String[]{read}, 1);
+    }
+
+    @Override public void onRequestPermissionsResult(int code, String[] p, int[] g) {
+        if (code != 1) { super.onRequestPermissionsResult(code, p, g); return; }
+        reload();
+        if (Library.songs.isEmpty()) header.setText("Autorisez l'accès à la musique, puis rouvrez l'application.");
+    }
+
+    private void reload() {
+        Library.load(this);
+        if (!Library.songs.isEmpty()) PlayerService.ensure(this);
+        show();
+    }
+
+    private void build() {
+        LinearLayout root = Ui.box(this, true);
+        root.setBackgroundColor(Ui.BG);
+
+        LinearLayout top = Ui.box(this, false);
+        top.setGravity(Gravity.CENTER_VERTICAL);
+        top.setPadding(Ui.dp(this, 16), Ui.dp(this, 10), Ui.dp(this, 8), Ui.dp(this, 4));
+        TextView name = Ui.text(this, "RoSound", 24, Ui.ACCENT);
+        name.setTypeface(Typeface.DEFAULT_BOLD);
+        top.addView(name, new LinearLayout.LayoutParams(0, -2, 1));
+        top.addView(Ui.chip(this, "Menu", new View.OnClickListener() {
+            public void onClick(View v) { menu(); }
+        }));
+        root.addView(top);
+
+        search = new EditText(this);
+        search.setHint("Rechercher un titre, un artiste…");
+        search.setHintTextColor(Ui.SOFT);
+        search.setTextColor(Ui.TEXT);
+        search.setSingleLine(true);
+        search.setTextSize(15);
+        search.setBackground(Ui.round(this, Ui.PANEL, 22));
+        search.setPadding(Ui.dp(this, 16), Ui.dp(this, 10), Ui.dp(this, 16), Ui.dp(this, 10));
+        search.addTextChangedListener(new TextWatcher() {
+            public void beforeTextChanged(CharSequence s, int a, int b, int c) { }
+            public void onTextChanged(CharSequence s, int a, int b, int c) { query = s.toString(); show(); }
+            public void afterTextChanged(Editable s) { }
+        });
+        LinearLayout.LayoutParams sp = new LinearLayout.LayoutParams(-1, -2);
+        sp.setMargins(Ui.dp(this, 12), 0, Ui.dp(this, 12), 0);
+        root.addView(search, sp);
+        root.setFocusableInTouchMode(true);
+
+        HorizontalScrollView hs = new HorizontalScrollView(this);
+        hs.setHorizontalScrollBarEnabled(false);
+        tabs = Ui.box(this, false);
+        tabs.setPadding(Ui.dp(this, 6), Ui.dp(this, 6), Ui.dp(this, 6), 0);
+        for (int i = 0; i < TABS.length; i++) {
+            final int n = i;
+            tabs.addView(Ui.chip(this, TABS[i], new View.OnClickListener() {
+                public void onClick(View v) { tab = n; open = null; show(); }
+            }));
+        }
+        hs.addView(tabs);
+        root.addView(hs);
+
+        header = Ui.text(this, "", 13, Ui.SOFT);
+        header.setPadding(Ui.dp(this, 16), Ui.dp(this, 6), Ui.dp(this, 16), Ui.dp(this, 6));
+        root.addView(header);
+        status = Ui.text(this, "", 13, Ui.ACCENT);
+        status.setPadding(Ui.dp(this, 16), 0, Ui.dp(this, 16), Ui.dp(this, 4));
+        status.setVisibility(View.GONE);
+        root.addView(status);
+
+        selection = Ui.box(this, true);
+        count = Ui.text(this, "", 14, Ui.ACCENT);
+        count.setPadding(Ui.dp(this, 16), 0, 0, 0);
+        selection.addView(count);
+        HorizontalScrollView ss = new HorizontalScrollView(this);
+        LinearLayout actions = Ui.box(this, false);
+        String[] names = {"Tout cocher", "Playlist", "File d'attente", "Partager", "Annuler"};
+        for (int i = 0; i < names.length; i++) {
+            final int n = i;
+            actions.addView(Ui.chip(this, names[i], new View.OnClickListener() {
+                public void onClick(View v) { selectionAction(n); }
+            }));
+        }
+        ss.addView(actions);
+        selection.addView(ss);
+        selection.setVisibility(View.GONE);
+        root.addView(selection);
+
+        list = new ListView(this);
+        list.setDivider(null);
+        list.setFastScrollEnabled(true);
+        adapter = new Adapter();
+        list.setAdapter(adapter);
+        list.setOnItemClickListener(new AdapterView.OnItemClickListener() {
+            public void onItemClick(AdapterView<?> a, View v, int pos, long id) {
+                Row r = rows.get(pos);
+                if (picking) {
+                    if (r.song != null) {
+                        if (!picked.remove(r.song.id)) picked.add(r.song.id);
+                        marked();
+                    } else { open = r; show(); }
+                } else if (r.song != null) PlayerService.play(MainActivity.this, visible, visible.indexOf(r.song));
+                else { open = r; show(); }
+            }
+        });
+        list.setOnItemLongClickListener(new AdapterView.OnItemLongClickListener() {
+            public boolean onItemLongClick(AdapterView<?> a, View v, int pos, long id) {
+                if (!picking) options(rows.get(pos));
+                return true;
+            }
+        });
+        root.addView(list, new LinearLayout.LayoutParams(-1, 0, 1));
+
+        mini = Ui.box(this, false);
+        mini.setBackgroundColor(Ui.PANEL);
+        mini.setGravity(Gravity.CENTER_VERTICAL);
+        mini.setPadding(Ui.dp(this, 10), Ui.dp(this, 8), Ui.dp(this, 6), Ui.dp(this, 8));
+        miniArt = new ImageView(this);
+        miniArt.setScaleType(ImageView.ScaleType.CENTER_CROP);
+        mini.addView(miniArt, new LinearLayout.LayoutParams(Ui.dp(this, 48), Ui.dp(this, 48)));
+        LinearLayout txt = Ui.box(this, true);
+        txt.setPadding(Ui.dp(this, 10), 0, 0, 0);
+        miniTitle = Ui.line(this, "", 15, Ui.TEXT);
+        miniArtist = Ui.line(this, "", 12, Ui.SOFT);
+        txt.addView(miniTitle);
+        txt.addView(miniArtist);
+        mini.addView(txt, new LinearLayout.LayoutParams(0, -2, 1));
+        mini.addView(Ui.button(this, R.drawable.ic_prev, 46, "Précédent", new View.OnClickListener() {
+            public void onClick(View v) { if (PlayerService.get() != null) PlayerService.get().previous(); }
+        }));
+        miniPlay = Ui.button(this, R.drawable.ic_play, 52, "Lecture ou pause", new View.OnClickListener() {
+            public void onClick(View v) { if (PlayerService.get() != null) PlayerService.get().toggle(); }
+        });
+        mini.addView(miniPlay);
+        mini.addView(Ui.button(this, R.drawable.ic_next, 46, "Suivant", new View.OnClickListener() {
+            public void onClick(View v) { if (PlayerService.get() != null) PlayerService.get().next(true); }
+        }));
+        mini.setOnClickListener(new View.OnClickListener() {
+            public void onClick(View v) { startActivity(new Intent(MainActivity.this, PlayerActivity.class)); }
+        });
+        mini.setVisibility(View.GONE);
+        root.addView(mini);
+        setContentView(root);
+        root.requestFocus();
+    }
+
+    // ---- content ----------------------------------------------------------
+
+    private static boolean match(String q, String... values) {
+        if (q.length() == 0) return true;
+        for (String v : values) if (v.toLowerCase(Locale.getDefault()).contains(q)) return true;
+        return false;
+    }
+
+    private void sort(List<Song> l) {
+        final int by = Store.num("sort", 0);
+        Collections.sort(l, new Comparator<Song>() {
+            public int compare(Song a, Song b) {
+                if (by == 4) return Long.valueOf(b.added).compareTo(a.added);
+                int r = by == 1 ? a.artist.compareToIgnoreCase(b.artist)
+                        : by == 2 ? a.album.compareToIgnoreCase(b.album)
+                        : by == 3 ? a.folder().compareToIgnoreCase(b.folder()) : 0;
+                return r != 0 ? r : a.title.compareToIgnoreCase(b.title);
+            }
+        });
+    }
+
+    private Row group(String name, List<Song> content, String playlist) {
+        Row r = new Row();
+        r.name = name;
+        r.content = content;
+        r.playlist = playlist;
+        r.sub = content.size() + (content.size() > 1 ? " chansons" : " chanson");
+        return r;
+    }
+
+    private List<Row> playlistRows() {
+        List<Row> out = new ArrayList<Row>();
+        out.add(group("♥ Favoris", Library.fromIds(Store.ids("fav")), null));
+        List<Song> recent = new ArrayList<Song>(Library.songs);
+        Collections.sort(recent, new Comparator<Song>() {
+            public int compare(Song a, Song b) { return Long.valueOf(b.added).compareTo(a.added); }
+        });
+        out.add(group("Récemment ajoutés", new ArrayList<Song>(recent.subList(0, Math.min(50, recent.size()))), null));
+        final org.json.JSONObject plays = Store.allPlays();
+        List<Song> most = new ArrayList<Song>();
+        for (Song s : Library.songs) if (plays.optInt("" + s.id) > 0) most.add(s);
+        Collections.sort(most, new Comparator<Song>() {
+            public int compare(Song a, Song b) { return plays.optInt("" + b.id) - plays.optInt("" + a.id); }
+        });
+        out.add(group("Les plus écoutés", new ArrayList<Song>(most.subList(0, Math.min(50, most.size()))), null));
+        for (String n : Store.playlists()) out.add(group(n, Library.fromIds(Store.playlist(n)), n));
+        return out;
+    }
+
+    private void show() {
+        for (int i = 0; i < tabs.getChildCount(); i++) {
+            TextView t = (TextView) tabs.getChildAt(i);
+            t.setTextColor(i == tab ? Ui.BG : Ui.TEXT);
+            t.setBackground(Ui.round(this, i == tab ? Ui.ACCENT : Ui.PANEL, 20));
+        }
+        rows.clear();
+        visible.clear();
+        String q = query.toLowerCase(Locale.getDefault()).trim();
+        if (tab == 0 || open != null) {
+            List<Song> src = new ArrayList<Song>(open != null ? open.content : Library.songs);
+            if (open == null) sort(src);
+            for (Song s : src) {
+                if (!match(q, s.title, s.artist, s.album)) continue;
+                Row r = new Row();
+                r.song = s;
+                r.name = s.title;
+                r.sub = s.artist + "  •  " + Ui.time(s.duration);
+                rows.add(r);
+                visible.add(s);
+            }
+            header.setText((open != null ? "‹ " + open.name + "  •  " : "") + visible.size() + " chansons"
+                    + (open == null ? "  •  tri : " + SORTS[Store.num("sort", 0)] : "  (retour pour revenir)"));
+        } else if (tab == 1) {
+            for (Row r : playlistRows()) if (match(q, r.name)) rows.add(r);
+            header.setText("Appui long sur une playlist pour la renommer ou la supprimer");
+        } else {
+            Map<String, List<Song>> g = new LinkedHashMap<String, List<Song>>();
+            List<Song> src = new ArrayList<Song>(Library.songs);
+            Collections.sort(src, new Comparator<Song>() {
+                public int compare(Song a, Song b) { return key(a).compareToIgnoreCase(key(b)); }
+            });
+            for (Song s : src) {
+                if (!g.containsKey(key(s))) g.put(key(s), new ArrayList<Song>());
+                g.get(key(s)).add(s);
+            }
+            for (Map.Entry<String, List<Song>> e : g.entrySet())
+                if (match(q, e.getKey())) rows.add(group(e.getKey(), e.getValue(), null));
+            header.setText(rows.size() + " " + TABS[tab].toLowerCase(Locale.getDefault()));
+        }
+        adapter.notifyDataSetChanged();
+    }
+
+    private String key(Song s) { return tab == 2 ? s.artist : tab == 3 ? s.album : s.folder(); }
+
+    @Override public void onBackPressed() {
+        if (open != null) { open = null; show(); }
+        else if (picking) endSelection();
+        else if (query.length() > 0) search.setText("");
+        else moveTaskToBack(true);
+    }
+
+    private class Holder { ImageView art; TextView title, sub, more; long id; }
+
+    private class Adapter extends BaseAdapter {
+        public int getCount() { return rows.size(); }
+        public Object getItem(int i) { return rows.get(i); }
+        public long getItemId(int i) { return i; }
+
+        public View getView(int i, View v, ViewGroup parent) {
+            final Holder k;
+            if (v == null) {
+                MainActivity c = MainActivity.this;
+                LinearLayout l = Ui.box(c, false);
+                l.setGravity(Gravity.CENTER_VERTICAL);
+                l.setPadding(Ui.dp(c, 12), Ui.dp(c, 6), Ui.dp(c, 4), Ui.dp(c, 6));
+                k = new Holder();
+                k.art = new ImageView(c);
+                k.art.setBackground(Ui.round(c, Ui.PANEL, 10));
+                k.art.setClipToOutline(true);
+                l.addView(k.art, new LinearLayout.LayoutParams(Ui.dp(c, 50), Ui.dp(c, 50)));
+                LinearLayout t = Ui.box(c, true);
+                t.setPadding(Ui.dp(c, 12), 0, Ui.dp(c, 6), 0);
+                k.title = Ui.line(c, "", 16, Ui.TEXT);
+                k.sub = Ui.line(c, "", 12, Ui.SOFT);
+                t.addView(k.title);
+                t.addView(k.sub);
+                l.addView(t, new LinearLayout.LayoutParams(0, -2, 1));
+                k.more = Ui.text(c, "⋮", 24, Ui.SOFT);
+                k.more.setGravity(Gravity.CENTER);
+                k.more.setFocusable(false);
+                l.addView(k.more, new LinearLayout.LayoutParams(Ui.dp(c, 40), Ui.dp(c, 50)));
+                l.setTag(k);
+                v = l;
+            } else k = (Holder) v.getTag();
+            final Row r = rows.get(i);
+            boolean ticked = picking && r.song != null && picked.contains(r.song.id);
+            k.title.setText(ticked ? "✓ " + r.name : r.name);
+            v.setBackgroundColor(ticked ? Ui.PANEL : 0);
+            k.sub.setText(r.sub);
+            PlayerService p = PlayerService.get();
+            boolean now = r.song != null && p != null && p.current() != null && p.current().id == r.song.id;
+            k.title.setTextColor(now ? Ui.ACCENT : Ui.TEXT);
+            k.more.setVisibility(!picking && (r.song != null || r.playlist != null) ? View.VISIBLE : View.INVISIBLE);
+            k.more.setOnClickListener(new View.OnClickListener() {
+                public void onClick(View x) { options(r); }
+            });
+            final Song s = r.song != null ? r.song : r.content.isEmpty() ? null : r.content.get(0);
+            k.id = s == null ? -1 : s.id;
+            Bitmap bmp = s == null ? null : Ui.cached(s.id, 128);
+            if (bmp != null) picture(k.art, bmp);
+            else {
+                picture(k.art, null);
+                if (s != null) art.execute(new Runnable() {
+                    public void run() {
+                        if (k.id != s.id) return;
+                        final Bitmap found = Ui.art(MainActivity.this, s, 128);
+                        if (found != null) h.post(new Runnable() {
+                            public void run() { if (k.id == s.id) picture(k.art, found); }
+                        });
+                    }
+                });
+            }
+            return v;
+        }
+    }
+
+    private void picture(ImageView v, Bitmap b) {
+        if (b != null) {
+            v.setScaleType(ImageView.ScaleType.CENTER_CROP);
+            v.setPadding(0, 0, 0, 0);
+            v.setImageBitmap(b);
+        } else {
+            v.setScaleType(ImageView.ScaleType.FIT_CENTER);
+            int p = Ui.dp(this, 10);
+            v.setPadding(p, p, p, p);
+            v.setImageResource(R.drawable.ic_note);
+        }
+    }
+
+    // ---- actions ----------------------------------------------------------
+
+    private void options(final Row r) {
+        if (r.song == null) {
+            if (r.playlist == null) return;
+            Ui.choose(this, r.playlist, new String[]{"Renommer", "Supprimer la playlist"}, new Ui.Pick() {
+                public void at(int i) {
+                    if (i == 0) Ui.ask(MainActivity.this, "Nouveau nom", r.playlist, false, new Ui.Text() {
+                        public void done(String n) {
+                            if (n.length() == 0 || n.equals(r.playlist)) return;
+                            if (Store.playlists().contains(n)) { toast("Ce nom existe déjà"); return; }
+                            Store.savePlaylist(n, Store.playlist(r.playlist));
+                            Store.savePlaylist(r.playlist, null);
+                            show();
+                        }
+                    });
+                    else { Store.savePlaylist(r.playlist, null); show(); }
+                }
+            });
+            return;
+        }
+        final Song s = r.song;
+        final String inPlaylist = open == null ? null : open.playlist;
+        List<String> items = new ArrayList<String>();
+        Collections.addAll(items, "Lire ensuite", "Ajouter à la file d'attente",
+                Store.isFav(s.id) ? "Retirer des favoris" : "Ajouter aux favoris", "Ajouter à une playlist",
+                "Sélectionner plusieurs", "Partager", "Créer une sonnerie");
+        if (inPlaylist != null) items.add("Retirer de cette playlist");
+        Ui.choose(this, s.title, items.toArray(new String[0]), new Ui.Pick() {
+            public void at(int i) {
+                PlayerService p = PlayerService.get();
+                if (i == 0 && p != null) { p.playNext(s.id); toast("Sera lu ensuite"); }
+                else if (i == 1 && p != null) { p.addToQueue(s.id); toast("Ajouté à la file"); }
+                else if (i == 2) { Store.toggleFav(s.id); toast("Favoris mis à jour"); }
+                else if (i == 3) addToPlaylist(s);
+                else if (i == 4) startSelection(s);
+                else if (i == 5) Tools.share(MainActivity.this, Collections.singletonList(s));
+                else if (i == 6) startActivity(new Intent(MainActivity.this, RingtoneActivity.class).putExtra("id", s.id));
+                else if (i == 7) {
+                    List<Long> ids = Store.playlist(inPlaylist);
+                    ids.remove(Long.valueOf(s.id));
+                    Store.savePlaylist(inPlaylist, ids);
+                    open.content.remove(s);
+                    show();
+                }
+            }
+        });
+    }
+
+    private void addToPlaylist(final Song s) {
+        final List<String> names = Store.playlists();
+        final List<String> items = new ArrayList<String>(names);
+        items.add("+ Nouvelle playlist");
+        Ui.choose(this, "Ajouter à…", items.toArray(new String[0]), new Ui.Pick() {
+            public void at(int i) {
+                if (i < names.size()) add(names.get(i), s);
+                else Ui.ask(MainActivity.this, "Nom de la playlist", "", false, new Ui.Text() {
+                    public void done(String n) { if (n.length() > 0) add(n, s); }
+                });
+            }
+        });
+    }
+
+    private void add(String name, Song s) {
+        List<Long> ids = Store.playlist(name);
+        if (!ids.contains(s.id)) ids.add(s.id);
+        Store.savePlaylist(name, ids);
+        toast("Ajouté à " + name);
+        if (open == null) show();
+    }
+
+    private void menu() {
+        final boolean hide = Store.bool("hideVoice", true);
+        Ui.choose(this, "Menu", new String[]{
+                "Tout lire en aléatoire",
+                fetching ? "Arrêter la recherche des paroles" : "Chercher toutes les paroles",
+                "Trier les titres",
+                "Nouvelle playlist",
+                hide ? "Afficher les audios WhatsApp et enregistrements" : "Masquer les audios WhatsApp et enregistrements",
+                "Actualiser la bibliothèque",
+                "Sélectionner plusieurs titres",
+                "Mode voiture",
+                "Chercher les pochettes manquantes",
+                "Nettoyer les titres",
+                "Trouver les doublons",
+                "Écrire les paroles dans les fichiers",
+                "Sauvegarder mes données",
+                "Restaurer une sauvegarde"}, new Ui.Pick() {
+            public void at(int i) {
+                if (i == 0 && !Library.songs.isEmpty()) {
+                    Store.put("shuffle", true);
+                    PlayerService.play(MainActivity.this, Library.songs,
+                            (int) (Math.random() * Library.songs.size()));
+                } else if (i == 1) {
+                    if (fetching) fetching = false; else fetchAll();
+                } else if (i == 2) {
+                    Ui.choose(MainActivity.this, "Trier par", SORTS, new Ui.Pick() {
+                        public void at(int n) { Store.put("sort", n); tab = 0; open = null; show(); }
+                    });
+                } else if (i == 3) {
+                    Ui.ask(MainActivity.this, "Nom de la playlist", "", false, new Ui.Text() {
+                        public void done(String n) {
+                            if (n.length() == 0 || Store.playlists().contains(n)) return;
+                            Store.savePlaylist(n, new ArrayList<Long>());
+                            tab = 1; open = null; show();
+                        }
+                    });
+                } else if (i == 4) {
+                    Store.put("hideVoice", !hide);
+                    open = null;
+                    reload();
+                } else if (i == 5) {
+                    Ui.forget();
+                    open = null;
+                    reload();
+                }
+                else if (i == 6) startSelection(null);
+                else if (i == 7) startActivity(new Intent(MainActivity.this, CarActivity.class));
+                else if (i == 8) fetchCovers();
+                else if (i == 9) cleanTitles();
+                else if (i == 10) findDuplicates();
+                else if (i == 11) embedAll();
+                else if (i == 12) startActivityForResult(new Intent(Intent.ACTION_CREATE_DOCUMENT)
+                        .addCategory(Intent.CATEGORY_OPENABLE).setType("application/json")
+                        .putExtra(Intent.EXTRA_TITLE, "RoSound-mes-donnees.json"), 20);
+                else if (i == 13) startActivityForResult(new Intent(Intent.ACTION_OPEN_DOCUMENT)
+                        .addCategory(Intent.CATEGORY_OPENABLE).setType("*/*"), 21);
+            }
+        });
+    }
+
+    private void fetchAll() {
+        final List<Song> todo = new ArrayList<Song>();
+        for (Song s : Library.songs) if (!Lyrics.has(this, s.id)) todo.add(s);
+        if (busy()) return;
+        if (todo.isEmpty()) { toast("Toutes vos chansons ont déjà des paroles"); return; }
+        fetching = true;
+        status.setVisibility(View.VISIBLE);
+        status.setText("Recherche des paroles…");
+        new Thread(new Runnable() {
+            public void run() {
+                int found = 0, done = 0, failures = 0;
+                for (Song s : todo) {
+                    if (!fetching || isDestroyed()) break;
+                    try {
+                        String t = Lyrics.search(s);
+                        // Never overwrite words typed in meanwhile.
+                        if (t != null && !Lyrics.has(MainActivity.this, s.id)) {
+                            Lyrics.save(MainActivity.this, s.id, t);
+                            found++;
+                        }
+                        failures = 0;
+                    } catch (Exception e) {
+                        if (++failures >= 5) break;
+                    }
+                    done++;
+                    progress("Paroles : " + done + "/" + todo.size() + " cherchées, " + found + " trouvées (gardez l'appli ouverte)");
+                    try { Thread.sleep(300); } catch (InterruptedException ignored) { }
+                }
+                progress((failures >= 5 ? "Recherche arrêtée (problème de connexion). " : "Recherche terminée. ")
+                        + found + " paroles ajoutées.");
+                fetching = false;
+            }
+        }).start();
+    }
+
+    private void progress(final String s) {
+        h.post(new Runnable() { public void run() { status.setText(s); } });
+    }
+
+    // ---- selection ----------------------------------------------------------
+
+    private void startSelection(Song first) {
+        picking = true;
+        picked.clear();
+        if (first != null) picked.add(first.id);
+        if (tab == 1 && open == null || tab > 1 && open == null) tab = 0;
+        selection.setVisibility(View.VISIBLE);
+        show();
+        marked();
+    }
+
+    private void marked() {
+        count.setText(picked.size() + " sélectionné(s)");
+        adapter.notifyDataSetChanged();
+    }
+
+    private void endSelection() {
+        picking = false;
+        picked.clear();
+        selection.setVisibility(View.GONE);
+        show();
+    }
+
+    private void selectionAction(int n) {
+        if (n == 0) {
+            for (Song s : visible) picked.add(s.id);
+            marked();
+            return;
+        }
+        if (n == 4) { endSelection(); return; }
+        final List<Song> songs = Library.fromIds(new ArrayList<Long>(picked));
+        if (songs.isEmpty()) { toast("Cochez au moins un titre"); return; }
+        if (n == 1) {
+            final List<String> names = Store.playlists();
+            List<String> items = new ArrayList<String>(names);
+            items.add("+ Nouvelle playlist");
+            Ui.choose(this, "Ajouter à…", items.toArray(new String[0]), new Ui.Pick() {
+                public void at(int i) {
+                    if (i < names.size()) addAll(names.get(i), songs);
+                    else Ui.ask(MainActivity.this, "Nom de la playlist", "", false, new Ui.Text() {
+                        public void done(String name) { if (name.length() > 0) addAll(name, songs); }
+                    });
+                }
+            });
+        } else if (n == 2) {
+            PlayerService p = PlayerService.get();
+            if (p != null) for (Song s : songs) p.addToQueue(s.id);
+            toast(songs.size() + " titres ajoutés à la file");
+            endSelection();
+        } else Tools.share(this, songs);
+    }
+
+    private void addAll(String name, List<Song> songs) {
+        List<Long> ids = Store.playlist(name);
+        for (Song s : songs) if (!ids.contains(s.id)) ids.add(s.id);
+        Store.savePlaylist(name, ids);
+        toast(songs.size() + " titres dans " + name);
+        open = null;
+        endSelection();
+    }
+
+    // ---- library tools --------------------------------------------------------
+
+    private boolean busy() {
+        if (!working) return false;
+        toast("Une autre opération est en cours");
+        return true;
+    }
+
+    private volatile boolean working;
+
+    private void fetchCovers() {
+        if (busy() || fetching) return;
+        working = true;
+        status.setVisibility(View.VISIBLE);
+        final List<Song> all = new ArrayList<Song>(Library.songs);
+        new Thread(new Runnable() {
+            public void run() {
+                int found = 0, done = 0, failures = 0;
+                for (Song s : all) {
+                    if (isDestroyed() || failures >= 5) break;
+                    done++;
+                    if (Ui.art(MainActivity.this, s, 128) != null) continue;
+                    progress("Pochettes : " + done + "/" + all.size() + ", " + found + " ajoutées (gardez l'appli ouverte)");
+                    try {
+                        if (Tools.fetchCover(MainActivity.this, s)) found++;
+                        failures = 0;
+                    } catch (Exception e) {
+                        failures++;
+                    }
+                    // The catalogue limits how often it can be asked.
+                    try { Thread.sleep(3100); } catch (InterruptedException ignored) { }
+                }
+                progress((failures >= 5 ? "Pochettes : arrêt (connexion ou limite). " : "Pochettes : terminé. ") + found + " ajoutées.");
+                working = false;
+                h.post(new Runnable() { public void run() { Ui.forget(); shown = -1; adapter.notifyDataSetChanged(); } });
+            }
+        }).start();
+    }
+
+    private interface Chosen { void these(List<Integer> indexes); }
+
+    private void tick(String title, String[] items, boolean all, String ok, final Chosen then) {
+        final boolean[] on = new boolean[items.length];
+        java.util.Arrays.fill(on, all);
+        new AlertDialog.Builder(this).setTitle(title)
+                .setMultiChoiceItems(items, on, new DialogInterface.OnMultiChoiceClickListener() {
+                    public void onClick(DialogInterface d, int i, boolean checked) { on[i] = checked; }
+                })
+                .setPositiveButton(ok, new DialogInterface.OnClickListener() {
+                    public void onClick(DialogInterface d, int w) {
+                        List<Integer> out = new ArrayList<Integer>();
+                        for (int i = 0; i < on.length; i++) if (on[i]) out.add(i);
+                        then.these(out);
+                    }
+                })
+                .setNegativeButton("Annuler", null).show();
+    }
+
+    private void cleanTitles() {
+        final List<Song> changes = new ArrayList<Song>();
+        List<String> shownItems = new ArrayList<String>();
+        for (Song s : Library.songs) {
+            String t = Clean.title(s.title);
+            if (!t.equals(s.title)) {
+                changes.add(s);
+                shownItems.add(s.title + "\n→ " + t);
+            }
+        }
+        if (changes.isEmpty()) { toast("Aucun titre à nettoyer"); return; }
+        tick(changes.size() + " titres à nettoyer", shownItems.toArray(new String[0]), true, "Nettoyer", new Chosen() {
+            public void these(List<Integer> picks) {
+                for (int i : picks) Store.setTitle(changes.get(i).id, Clean.title(changes.get(i).title));
+                open = null;
+                reload();
+                toast(picks.size() + " titres nettoyés");
+            }
+        });
+    }
+
+    private void findDuplicates() {
+        final List<List<Song>> groups = Tools.duplicates(Library.songs);
+        if (groups.isEmpty()) { toast("Aucun doublon trouvé"); return; }
+        final List<Song> flat = new ArrayList<Song>();
+        List<String> items = new ArrayList<String>();
+        int g = 0;
+        for (List<Song> l : groups) {
+            g++;
+            for (Song s : l) {
+                flat.add(s);
+                items.add("[" + g + "] " + s.title + "\n" + s.folder() + "  •  " + Ui.time(s.duration));
+            }
+        }
+        tick("Cochez les copies à SUPPRIMER", items.toArray(new String[0]), false, "Supprimer", new Chosen() {
+            public void these(List<Integer> picks) {
+                final List<Song> gone = new ArrayList<Song>();
+                for (int i : picks) gone.add(flat.get(i));
+                if (gone.isEmpty()) return;
+                for (List<Song> l : groups) if (gone.containsAll(l)) {
+                    toast("Gardez au moins une copie de « " + l.get(0).title + " »");
+                    return;
+                }
+                new AlertDialog.Builder(MainActivity.this)
+                        .setMessage("Supprimer définitivement " + gone.size() + " fichier(s) du téléphone ?")
+                        .setPositiveButton("Supprimer", new DialogInterface.OnClickListener() {
+                            public void onClick(DialogInterface d, int w) { delete(gone); }
+                        })
+                        .setNegativeButton("Annuler", null).show();
+            }
+        });
+    }
+
+    private void delete(final List<Song> gone) {
+        List<Uri> uris = new ArrayList<Uri>();
+        for (Song s : gone) uris.add(s.uri());
+        withAccess(uris, true, new Runnable() {
+            public void run() {
+                if (Build.VERSION.SDK_INT < 30) for (Song s : gone)
+                    try { getContentResolver().delete(s.uri(), null, null); } catch (Exception ignored) { }
+                List<Long> ids = new ArrayList<Long>();
+                for (Song s : gone) ids.add(s.id);
+                if (PlayerService.get() != null) PlayerService.get().forget(ids);
+                open = null;
+                reload();
+                toast("Doublons supprimés");
+            }
+        });
+    }
+
+    private void embedAll() {
+        if (busy() || fetching) return;
+        final List<Song> todo = new ArrayList<Song>();
+        for (Song s : Library.songs)
+            if (Lyrics.has(this, s.id) && s.path != null && s.path.toLowerCase(Locale.ROOT).endsWith(".mp3")) todo.add(s);
+        if (todo.isEmpty()) { toast("Aucun MP3 avec des paroles. Cherchez d'abord les paroles."); return; }
+        new AlertDialog.Builder(this)
+                .setMessage("Les paroles seront écrites dans " + todo.size() + " fichiers MP3. Vos fichiers seront modifiés. "
+                        + "Gardez l'application ouverte pendant l'opération.")
+                .setPositiveButton("Continuer", new DialogInterface.OnClickListener() {
+                    public void onClick(DialogInterface d, int w) {
+                        List<Uri> uris = new ArrayList<Uri>();
+                        for (Song s : todo) uris.add(s.uri());
+                        withAccess(uris, false, new Runnable() { public void run() { write(todo); } });
+                    }
+                })
+                .setNegativeButton("Annuler", null).show();
+    }
+
+    private void write(final List<Song> todo) {
+        working = true;
+        status.setVisibility(View.VISIBLE);
+        new Thread(new Runnable() {
+            public void run() {
+                int ok = 0, skipped = 0, done = 0;
+                for (Song s : todo) {
+                    try {
+                        Tools.embed(getApplicationContext(), s, Lyrics.load(MainActivity.this, s.id));
+                        ok++;
+                    } catch (Throwable e) {
+                        skipped++;
+                    }
+                    progress("Écriture : " + (++done) + "/" + todo.size());
+                }
+                progress("Paroles écrites dans " + ok + " fichiers, " + skipped + " laissés tels quels.");
+                working = false;
+            }
+        }).start();
+    }
+
+    @Override protected void onActivityResult(int code, int result, Intent data) {
+        if (code != 20 && code != 21) { super.onActivityResult(code, result, data); return; }
+        if (result != RESULT_OK || data == null) return;
+        try {
+            if (code == 20) {
+                Tools.backup(this, data.getData());
+                toast("Sauvegarde enregistrée");
+            } else {
+                int n = Tools.restore(this, data.getData());
+                Ui.forget();
+                open = null;
+                reload();
+                toast(n + " chansons reconnues et restaurées");
+            }
+        } catch (Exception e) {
+            toast("Échec : " + e.getMessage());
+        }
+    }
+
+    // ---- mini player ------------------------------------------------------
+
+    private final Runnable refresh = new Runnable() {
+        public void run() {
+            PlayerService p = PlayerService.get();
+            Song s = p == null ? null : p.current();
+            mini.setVisibility(s == null ? View.GONE : View.VISIBLE);
+            if (s != null) {
+                miniPlay.setImageResource(p.isPlaying() ? R.drawable.ic_pause : R.drawable.ic_play);
+                if (s.id != shown) {
+                    shown = s.id;
+                    miniTitle.setText(s.title);
+                    miniArtist.setText(s.artist);
+                    picture(miniArt, Ui.art(MainActivity.this, s, 128));
+                    adapter.notifyDataSetChanged();
+                }
+            }
+            h.postDelayed(this, 400);
+        }
+    };
+
+    @Override protected void onResume() {
+        super.onResume();
+        shown = -1;
+        if (!Library.songs.isEmpty()) { PlayerService.ensure(this); show(); }
+        h.post(refresh);
+    }
+
+    @Override protected void onPause() {
+        h.removeCallbacks(refresh);
+        super.onPause();
+    }
+
+    @Override protected void onDestroy() {
+        fetching = false;
+        art.shutdownNow();
+        super.onDestroy();
+    }
+}
