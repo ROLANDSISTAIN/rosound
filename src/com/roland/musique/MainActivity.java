@@ -183,6 +183,12 @@ public class MainActivity extends Base {
         list.setDivider(null);
         adapter = new Adapter();
         list.setAdapter(adapter);
+        list.setOnScrollListener(new android.widget.AbsListView.OnScrollListener() {
+            public void onScrollStateChanged(android.widget.AbsListView v, int state) { }
+            public void onScroll(android.widget.AbsListView v, int first, int visible, int total) {
+                if (index.getVisibility() == View.VISIBLE && first < rows.size()) index.current(letter(rows.get(first)));
+            }
+        });
         list.setOnItemClickListener(new AdapterView.OnItemClickListener() {
             public void onItemClick(AdapterView<?> a, View v, int pos, long id) {
                 Row r = rows.get(pos);
@@ -238,7 +244,7 @@ public class MainActivity extends Base {
         FrameLayout box = new FrameLayout(this);
         box.addView(list, new FrameLayout.LayoutParams(-1, -1));
         index = new Index(this);
-        FrameLayout.LayoutParams ip = new FrameLayout.LayoutParams(Ui.dp(this, 22), -1);
+        FrameLayout.LayoutParams ip = new FrameLayout.LayoutParams(Ui.dp(this, 20), -1);
         ip.gravity = Gravity.RIGHT;
         ip.setMargins(0, Ui.dp(this, 8), 0, Ui.dp(this, 8));
         box.addView(index, ip);
@@ -417,10 +423,10 @@ public class MainActivity extends Base {
             int k = Index.LETTERS.indexOf(letter(rows.get(i)));
             if (k >= 0 && letterAt[k] < 0) letterAt[k] = i;
         }
-        int next = rows.size() - 1;
-        for (int k = letterAt.length - 1; k >= 0; k--) {
-            if (letterAt[k] < 0) letterAt[k] = next; else next = letterAt[k];
-        }
+        StringBuilder present = new StringBuilder();
+        for (int k = 0; k < letterAt.length; k++) if (letterAt[k] >= 0) present.append(Index.LETTERS.charAt(k));
+        index.letters(present.toString());
+        index.current(letter(rows.get(0)));
         index.setVisibility(View.VISIBLE);
     }
 
@@ -446,7 +452,7 @@ public class MainActivity extends Base {
                 MainActivity c = MainActivity.this;
                 LinearLayout l = Ui.box(c, false);
                 l.setGravity(Gravity.CENTER_VERTICAL);
-                l.setPadding(Ui.dp(c, 12), Ui.dp(c, 6), Ui.dp(c, 26), Ui.dp(c, 6));
+                l.setPadding(Ui.dp(c, 12), Ui.dp(c, 6), Ui.dp(c, 20), Ui.dp(c, 6));
                 k = new Holder();
                 k.art = new ImageView(c);
                 k.art.setBackground(Ui.round(c, Ui.PANEL, 10));
@@ -462,7 +468,7 @@ public class MainActivity extends Base {
                 k.more = Ui.text(c, "⋮", 24, Ui.SOFT);
                 k.more.setGravity(Gravity.CENTER);
                 k.more.setFocusable(false);
-                l.addView(k.more, new LinearLayout.LayoutParams(Ui.dp(c, 48), Ui.dp(c, 56)));
+                l.addView(k.more, new LinearLayout.LayoutParams(Ui.dp(c, 34), Ui.dp(c, 56)));
                 l.setTag(k);
                 v = l;
             } else k = (Holder) v.getTag();

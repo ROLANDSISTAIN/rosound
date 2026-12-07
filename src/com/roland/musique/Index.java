@@ -6,41 +6,71 @@ import android.graphics.Paint;
 import android.view.MotionEvent;
 import android.view.View;
 
-/** Thin A to Z strip on the right edge; slide a finger along it to jump in the list. */
+/** A to Z strip on the right edge: only the letters that exist, the current one lit. */
 public class Index extends View {
     public static final String LETTERS = "#ABCDEFGHIJKLMNOPQRSTUVWXYZ";
     public interface Listener { void touch(char letter); void release(); }
 
     private final Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
     private Listener listener;
+    private String present = "";
+    private char current;
+    private boolean touching;
 
     public Index(Context c) {
         super(c);
-        p.setColor(Ui.SOFT);
         p.setTextAlign(Paint.Align.CENTER);
-        p.setFakeBoldText(true);
     }
 
     public void listener(Listener l) { listener = l; }
 
+    public void letters(String s) {
+        present = s;
+        invalidate();
+    }
+
+    public void current(char c) {
+        if (touching || c == current) return;
+        current = c;
+        invalidate();
+    }
+
+    private float step() {
+        float max = 25 * getResources().getDisplayMetrics().density;
+        return present.length() == 0 ? max : Math.min(max, getHeight() / (float) present.length());
+    }
+
     @Override protected void onDraw(Canvas c) {
-        float h = getHeight() / (float) LETTERS.length();
-        p.setTextSize(Math.min(h * 0.78f, 11 * getResources().getDisplayMetrics().scaledDensity));
-        float off = (p.descent() + p.ascent()) / 2f;
-        for (int i = 0; i < LETTERS.length(); i++)
-            c.drawText(String.valueOf(LETTERS.charAt(i)), getWidth() / 2f, h * i + h / 2f - off, p);
+        int n = present.length();
+        if (n == 0) return;
+        float step = step(), top = (getHeight() - step * n) / 2f;
+        float sp = getResources().getDisplayMetrics().scaledDensity;
+        for (int i = 0; i < n; i++) {
+            boolean on = present.charAt(i) == current;
+            p.setColor(on ? Ui.ACCENT : Ui.TEXT);
+            p.setFakeBoldText(on);
+            p.setTextSize(Math.min(step * 0.78f, (on ? 15 : 13) * sp));
+            float off = (p.descent() + p.ascent()) / 2f;
+            c.drawText(String.valueOf(present.charAt(i)), getWidth() / 2f, top + step * i + step / 2f - off, p);
+        }
     }
 
     @Override public boolean onTouchEvent(MotionEvent e) {
-        int a = e.getActionMasked();
+        int a = e.getActionMasked(), n = present.length();
+        if (n == 0) return false;
         if (a == MotionEvent.ACTION_DOWN || a == MotionEvent.ACTION_MOVE) {
             if (getParent() != null) getParent().requestDisallowInterceptTouchEvent(true);
-            int i = (int) (e.getY() / (getHeight() / (float) LETTERS.length()));
-            i = Math.max(0, Math.min(LETTERS.length() - 1, i));
-            if (listener != null) listener.touch(LETTERS.charAt(i));
+            float step = step(), top = (getHeight() - step * n) / 2f;
+            int i = Math.max(0, Math.min(n - 1, (int) ((e.getY() - top) / step)));
+            touching = true;
+            current = present.charAt(i);
+            invalidate();
+            if (listener != null) listener.touch(current);
             return true;
         }
         if (a == MotionEvent.ACTION_UP || a == MotionEvent.ACTION_CANCEL) {
+            touching = false;
+            invalidate();
             if (listener != null) listener.release();
             return true;
         }
