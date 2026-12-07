@@ -591,6 +591,7 @@ public class MainActivity extends Base {
     }
 
     private void marked() {
+        if (picked.isEmpty()) { endSelection(); return; }   // nothing left ticked: back to normal
         count.setText(picked.size() + " sélectionné(s)");
         adapter.notifyDataSetChanged();
     }
