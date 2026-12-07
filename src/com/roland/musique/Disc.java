@@ -7,6 +7,7 @@ import android.graphics.Canvas;
 import android.graphics.Matrix;
 import android.graphics.Paint;
 import android.graphics.Shader;
+import android.view.MotionEvent;
 import android.view.View;
 
 /** A vinyl record with the cover in its middle label. The view itself is what spins. */
@@ -15,7 +16,45 @@ public class Disc extends View {
     private Bitmap cover;
     private BitmapShader shader;
 
+    public interface Scrub { void start(); void turn(float degrees); void end(); }
+    private Scrub scrub;
+    private boolean down;
+    private float last;
+
     public Disc(Context c) { super(c); }
+
+    public void scrub(Scrub s) { scrub = s; }
+
+    private float angle(MotionEvent e) {
+        float r = getWidth() / 2f;
+        // The view itself is rotated, so add its rotation to get the angle on the screen.
+        return (float) Math.toDegrees(Math.atan2(e.getY() - r, e.getX() - r)) + getRotation();
+    }
+
+    @Override public boolean onTouchEvent(MotionEvent e) {
+        int a = e.getActionMasked();
+        if (a == MotionEvent.ACTION_DOWN) {
+            float r = getWidth() / 2f, dx = e.getX() - r, dy = e.getY() - r;
+            if (scrub == null || dx * dx + dy * dy > r * r) return false;   // outside the record: let the page slide
+            down = true;
+            last = angle(e);
+            if (getParent() != null) getParent().requestDisallowInterceptTouchEvent(true);
+            scrub.start();
+            return true;
+        }
+        if (!down) return false;
+        if (a == MotionEvent.ACTION_MOVE) {
+            float now = angle(e), d = now - last;
+            while (d > 180) d -= 360;
+            while (d < -180) d += 360;
+            last = now;
+            scrub.turn(d);
+        } else if (a == MotionEvent.ACTION_UP || a == MotionEvent.ACTION_CANCEL) {
+            down = false;
+            scrub.end();
+        }
+        return true;
+    }
 
     public void setCover(Bitmap b) {
         cover = b;
@@ -24,7 +63,7 @@ public class Disc extends View {
     }
 
     @Override protected void onMeasure(int w, int h) {
-        int s = Math.min(MeasureSpec.getSize(w), MeasureSpec.getSize(h));
+        int s = Math.round(0.78f * Math.min(MeasureSpec.getSize(w), MeasureSpec.getSize(h)));
         setMeasuredDimension(s, s);
     }
 

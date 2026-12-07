@@ -214,7 +214,18 @@ public class MainActivity extends Base {
                 float dx = b.getX() - a.getX(), dy = b.getY() - a.getY();
                 if (Math.abs(dx) < Ui.dp(MainActivity.this, 80) || Math.abs(dx) < 2 * Math.abs(dy)) return false;
                 int next = Math.max(0, Math.min(TABS.length - 1, tab + (dx < 0 ? 1 : -1)));
-                if (next != tab) { tab = next; show(); }
+                if (next == tab) return true;
+                final int goTo = next;
+                final float w = list.getWidth() * (dx < 0 ? 1 : -1);
+                list.animate().translationX(-w).alpha(0.25f).setDuration(110)
+                        .withEndAction(new Runnable() {
+                            public void run() {
+                                tab = goTo;
+                                show();
+                                list.setTranslationX(w);
+                                list.animate().translationX(0).alpha(1f).setDuration(150).start();
+                            }
+                        }).start();
                 return true;
             }
         });

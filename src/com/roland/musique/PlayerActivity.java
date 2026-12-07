@@ -30,10 +30,12 @@ public class PlayerActivity extends Base {
     private final Handler h = new Handler();
     private TextView title, artist, pos, dur, fav, sleep;
     private Disc disc;
-    private android.animation.ObjectAnimator spin;
-    private FrameLayout stage;
+    private Pager stage;
+    private boolean spinOn, scrubbing;
+    private long lastFrame, lastSeek;
+    private float turned;
+    private int startMs, targetMs;
     private TextView dots;
-    private int page;
     private SeekBar bar;
     private ImageButton play, shuffle, repeat;
     private ScrollView scroll;
@@ -80,36 +82,59 @@ public class PlayerActivity extends Base {
         scroll.addView(words);
 
         disc = new Disc(this);
-        spin = android.animation.ObjectAnimator.ofFloat(disc, "rotation", 0f, 360f);
-        spin.setDuration(9000);
-        spin.setRepeatCount(android.animation.ValueAnimator.INFINITE);
-        spin.setInterpolator(new android.view.animation.LinearInterpolator());
-        final FrameLayout.LayoutParams dp = new FrameLayout.LayoutParams(-1, -1);
-        dp.setMargins(Ui.dp(this, 14), Ui.dp(this, 14), Ui.dp(this, 14), Ui.dp(this, 14));
+        FrameLayout discPage = new FrameLayout(this);
+        FrameLayout.LayoutParams dp = new FrameLayout.LayoutParams(-1, -1);
         dp.gravity = Gravity.CENTER;
-        final android.view.GestureDetector pager = new android.view.GestureDetector(this,
-                new android.view.GestureDetector.SimpleOnGestureListener() {
-            @Override public boolean onFling(android.view.MotionEvent a, android.view.MotionEvent b, float vx, float vy) {
-                if (a == null || b == null) return false;
-                float dx = b.getX() - a.getX(), dy = b.getY() - a.getY();
-                if (Math.abs(dx) < Ui.dp(PlayerActivity.this, 70) || Math.abs(dx) < 2 * Math.abs(dy)) return false;
-                page(dx < 0 ? 1 : 0);      // slide to the left: lyrics; to the right: back to the disc
-                return true;
+        discPage.addView(disc, dp);
+        // Turning the record by hand moves the song: one full turn = 15 seconds.
+        disc.scrub(new Disc.Scrub() {
+            public void start() {
+                PlayerService p = PlayerService.get();
+                if (p == null) return;
+                scrubbing = true;
+                dragging = true;
+                turned = 0;
+                startMs = p.position();
+                targetMs = startMs;
+            }
+            public void turn(float deg) {
+                PlayerService p = PlayerService.get();
+                if (p == null || !scrubbing) return;
+                disc.setRotation(disc.getRotation() + deg);
+                turned += deg;
+                targetMs = (int) Math.max(0, Math.min(p.duration() - 300, startMs + turned / 360f * 15000f));
+                pos.setText(Ui.time(targetMs));
+                bar.setProgress(targetMs);
+                long now = android.os.SystemClock.uptimeMillis();
+                if (now - lastSeek > 120) { lastSeek = now; p.seek(targetMs); }
+            }
+            public void end() {
+                PlayerService p = PlayerService.get();
+                if (p != null && scrubbing) p.seek(targetMs);
+                scrubbing = false;
+                dragging = false;
             }
         });
-        stage = new FrameLayout(this) {
-            @Override public boolean dispatchTouchEvent(android.view.MotionEvent e) {
-                pager.onTouchEvent(e);
-                return super.dispatchTouchEvent(e);
+        stage = new Pager(this);
+        stage.pages(discPage, scroll);
+        stage.listener(new Pager.Listener() {
+            public void onPage(int n) {
+                dots.setText(n == 0 ? "●  ○" : "○  ●");
+                if (n == 1) scroll.post(new Runnable() {
+                    public void run() {
+                        if (active >= 0 && active < views.size())
+                            scroll.scrollTo(0, Math.max(0, views.get(active).getTop() + words.getTop() - scroll.getHeight() / 3));
+                    }
+                });
             }
-        };
-        stage.addView(disc, dp);
-        stage.addView(scroll, new FrameLayout.LayoutParams(-1, -1));
-        scroll.setVisibility(View.GONE);
+        });
         root.addView(stage, new LinearLayout.LayoutParams(-1, 0, 1));
         dots = Ui.text(this, "●  ○", 12, Ui.ACCENT);
         dots.setGravity(Gravity.CENTER);
         dots.setPadding(0, Ui.dp(this, 4), 0, Ui.dp(this, 4));
+        dots.setOnClickListener(new View.OnClickListener() {
+            public void onClick(View v) { stage.show(stage.page() == 0 ? 1 : 0); }
+        });
         root.addView(dots, new LinearLayout.LayoutParams(-1, -2));
 
         HorizontalScrollView hs = new HorizontalScrollView(this);
@@ -205,26 +230,16 @@ public class PlayerActivity extends Base {
         setContentView(root);
     }
 
-    private void page(int n) {
-        if (n == page) return;
-        page = n;
-        disc.setVisibility(n == 0 ? View.VISIBLE : View.GONE);
-        scroll.setVisibility(n == 1 ? View.VISIBLE : View.GONE);
-        dots.setText(n == 0 ? "●  ○" : "○  ●");
-        if (n == 1) scroll.post(new Runnable() {
-            public void run() {
-                if (active >= 0 && active < views.size())
-                    scroll.scrollTo(0, Math.max(0, views.get(active).getTop() + words.getTop() - scroll.getHeight() / 3));
-            }
-        });
-    }
-
-    private void spinning(boolean on) {
-        if (on) {
-            if (!spin.isStarted()) spin.start();
-            else if (spin.isPaused()) spin.resume();
-        } else if (spin.isRunning()) spin.pause();
-    }
+    /** The record turns with the music, drawn once per screen refresh. */
+    private final Runnable frame = new Runnable() {
+        public void run() {
+            long now = android.os.SystemClock.uptimeMillis();
+            if (spinOn && !scrubbing && lastFrame > 0)
+                disc.setRotation((disc.getRotation() + 360f * (now - lastFrame) / 9000f) % 360f);
+            lastFrame = now;
+            disc.postOnAnimation(this);
+        }
+    };
 
     private Song song() {
         PlayerService p = PlayerService.get();
@@ -575,7 +590,7 @@ public class PlayerActivity extends Base {
                     if (!Lyrics.has(PlayerActivity.this, s.id)) search(s);
                 }
                 play.setImageResource(p.isPlaying() ? R.drawable.ic_pause : R.drawable.ic_play);
-                spinning(p.isPlaying());
+                spinOn = p.isPlaying();
                 bar.setMax(p.duration());
                 dur.setText(Ui.time(p.duration()));
                 if (!dragging) {
@@ -608,7 +623,6 @@ public class PlayerActivity extends Base {
             scroll.smoothScrollTo(0, Math.max(0, v.getTop() + words.getTop() - scroll.getHeight() / 3));
     }
 
-    @Override protected void onResume() { super.onResume(); h.post(refresh); }
-    @Override protected void onPause() { h.removeCallbacks(refresh); super.onPause(); }
-    @Override protected void onDestroy() { spin.cancel(); super.onDestroy(); }
+    @Override protected void onResume() { super.onResume(); h.post(refresh); lastFrame = 0; disc.postOnAnimation(frame); }
+    @Override protected void onPause() { h.removeCallbacks(refresh); disc.removeCallbacks(frame); super.onPause(); }
 }
