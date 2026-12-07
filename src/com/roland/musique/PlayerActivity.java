@@ -30,6 +30,7 @@ public class PlayerActivity extends Base {
     private final Handler h = new Handler();
     private TextView title, artist, pos, dur, fav, sleep;
     private Disc disc;
+    private Tonearm arm;
     private Pager stage;
     private boolean spinOn, scrubbing;
     private long lastFrame, lastSeek;
@@ -86,6 +87,8 @@ public class PlayerActivity extends Base {
         FrameLayout.LayoutParams dp = new FrameLayout.LayoutParams(-1, -1);
         dp.gravity = Gravity.CENTER;
         discPage.addView(disc, dp);
+        arm = new Tonearm(this);
+        discPage.addView(arm, new FrameLayout.LayoutParams(-1, -1));
         // Turning the record by hand moves the song: one full turn = 15 seconds.
         disc.scrub(new Disc.Scrub() {
             public void start() {
@@ -591,6 +594,7 @@ public class PlayerActivity extends Base {
                 }
                 play.setImageResource(p.isPlaying() ? R.drawable.ic_pause : R.drawable.ic_play);
                 spinOn = p.isPlaying();
+                arm.set(p.isPlaying());
                 bar.setMax(p.duration());
                 dur.setText(Ui.time(p.duration()));
                 if (!dragging) {

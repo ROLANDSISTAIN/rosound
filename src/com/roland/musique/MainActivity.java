@@ -19,6 +19,7 @@ import android.view.ViewGroup;
 import android.widget.AdapterView;
 import android.widget.BaseAdapter;
 import android.widget.EditText;
+import android.widget.FrameLayout;
 import android.widget.HorizontalScrollView;
 import android.widget.ImageButton;
 import android.widget.ImageView;
@@ -63,6 +64,9 @@ public class MainActivity extends Base {
     private ImageButton miniPlay;
     private EditText search;
     private ListView list;
+    private Index index;
+    private TextView bubble;
+    private int[] letterAt = new int[Index.LETTERS.length()];
     private Adapter adapter;
     private long shown = -1;
     private final Set<Long> picked = new LinkedHashSet<Long>();
@@ -177,7 +181,6 @@ public class MainActivity extends Base {
 
         list = new ListView(this);
         list.setDivider(null);
-        list.setFastScrollEnabled(true);
         adapter = new Adapter();
         list.setAdapter(adapter);
         list.setOnItemClickListener(new AdapterView.OnItemClickListener() {
@@ -232,7 +235,33 @@ public class MainActivity extends Base {
         list.setOnTouchListener(new View.OnTouchListener() {
             public boolean onTouch(View v, android.view.MotionEvent e) { swipe.onTouchEvent(e); return false; }
         });
-        root.addView(list, new LinearLayout.LayoutParams(-1, 0, 1));
+        FrameLayout box = new FrameLayout(this);
+        box.addView(list, new FrameLayout.LayoutParams(-1, -1));
+        index = new Index(this);
+        FrameLayout.LayoutParams ip = new FrameLayout.LayoutParams(Ui.dp(this, 22), -1);
+        ip.gravity = Gravity.RIGHT;
+        ip.setMargins(0, Ui.dp(this, 8), 0, Ui.dp(this, 8));
+        box.addView(index, ip);
+        bubble = Ui.text(this, "", 34, Ui.BG);
+        bubble.setGravity(Gravity.CENTER);
+        bubble.setTypeface(Typeface.DEFAULT_BOLD);
+        bubble.setBackground(Ui.round(this, Ui.ACCENT, 20));
+        bubble.setVisibility(View.GONE);
+        FrameLayout.LayoutParams bp = new FrameLayout.LayoutParams(Ui.dp(this, 80), Ui.dp(this, 80));
+        bp.gravity = Gravity.CENTER;
+        box.addView(bubble, bp);
+        index.listener(new Index.Listener() {
+            public void touch(char c) {
+                int k = Index.LETTERS.indexOf(c);
+                if (k >= 0) list.setSelectionFromTop(letterAt[k], 0);
+                bubble.setText(String.valueOf(c));
+                bubble.setVisibility(View.VISIBLE);
+            }
+            public void release() {
+                h.postDelayed(new Runnable() { public void run() { bubble.setVisibility(View.GONE); } }, 450);
+            }
+        });
+        root.addView(box, new LinearLayout.LayoutParams(-1, 0, 1));
         root.addView(selection);
 
         mini = Ui.box(this, false);
@@ -281,10 +310,10 @@ public class MainActivity extends Base {
         Collections.sort(l, new Comparator<Song>() {
             public int compare(Song a, Song b) {
                 if (by == 4) return Long.valueOf(b.added).compareTo(a.added);
-                int r = by == 1 ? a.artist.compareToIgnoreCase(b.artist)
-                        : by == 2 ? a.album.compareToIgnoreCase(b.album)
-                        : by == 3 ? a.folder().compareToIgnoreCase(b.folder()) : 0;
-                return r != 0 ? r : a.title.compareToIgnoreCase(b.title);
+                int r = by == 1 ? fold(a.artist).compareTo(fold(b.artist))
+                        : by == 2 ? fold(a.album).compareTo(fold(b.album))
+                        : by == 3 ? fold(a.folder()).compareTo(fold(b.folder())) : 0;
+                return r != 0 ? r : fold(a.title).compareTo(fold(b.title));
             }
         });
     }
@@ -351,7 +380,7 @@ public class MainActivity extends Base {
             Map<String, List<Song>> g = new LinkedHashMap<String, List<Song>>();
             List<Song> src = new ArrayList<Song>(Library.songs);
             Collections.sort(src, new Comparator<Song>() {
-                public int compare(Song a, Song b) { return key(a).compareToIgnoreCase(key(b)); }
+                public int compare(Song a, Song b) { return fold(key(a)).compareTo(fold(key(b))); }
             });
             for (Song s : src) {
                 if (!g.containsKey(key(s))) g.put(key(s), new ArrayList<Song>());
@@ -362,6 +391,37 @@ public class MainActivity extends Base {
             header.setText(rows.size() + " " + TABS[tab].toLowerCase(Locale.getDefault()));
         }
         adapter.notifyDataSetChanged();
+        refreshIndex();
+    }
+
+    /** Lower case without accents, so "Élan" sits with the E's. */
+    private static String fold(String s) {
+        return java.text.Normalizer.normalize(s, java.text.Normalizer.Form.NFD)
+                .replaceAll("\\p{M}", "").toLowerCase(Locale.ROOT);
+    }
+
+    private char letter(Row r) {
+        int by = Store.num("sort", 0);
+        String s = r.song == null ? r.name : by == 1 ? r.song.artist : by == 2 ? r.song.album
+                : by == 3 ? r.song.folder() : r.song.title;
+        s = fold(s.trim());
+        char c = s.length() == 0 ? '#' : Character.toUpperCase(s.charAt(0));
+        return c >= 'A' && c <= 'Z' ? c : '#';
+    }
+
+    private void refreshIndex() {
+        boolean useful = open == null && (tab >= 2 || tab == 0 && Store.num("sort", 0) != 4);
+        if (!useful || rows.size() < 20) { index.setVisibility(View.GONE); return; }
+        java.util.Arrays.fill(letterAt, -1);
+        for (int i = 0; i < rows.size(); i++) {
+            int k = Index.LETTERS.indexOf(letter(rows.get(i)));
+            if (k >= 0 && letterAt[k] < 0) letterAt[k] = i;
+        }
+        int next = rows.size() - 1;
+        for (int k = letterAt.length - 1; k >= 0; k--) {
+            if (letterAt[k] < 0) letterAt[k] = next; else next = letterAt[k];
+        }
+        index.setVisibility(View.VISIBLE);
     }
 
     private String key(Song s) { return tab == 2 ? s.artist : tab == 3 ? s.album : s.folder(); }
@@ -386,7 +446,7 @@ public class MainActivity extends Base {
                 MainActivity c = MainActivity.this;
                 LinearLayout l = Ui.box(c, false);
                 l.setGravity(Gravity.CENTER_VERTICAL);
-                l.setPadding(Ui.dp(c, 12), Ui.dp(c, 6), Ui.dp(c, 4), Ui.dp(c, 6));
+                l.setPadding(Ui.dp(c, 12), Ui.dp(c, 6), Ui.dp(c, 26), Ui.dp(c, 6));
                 k = new Holder();
                 k.art = new ImageView(c);
                 k.art.setBackground(Ui.round(c, Ui.PANEL, 10));
@@ -402,7 +462,7 @@ public class MainActivity extends Base {
                 k.more = Ui.text(c, "⋮", 24, Ui.SOFT);
                 k.more.setGravity(Gravity.CENTER);
                 k.more.setFocusable(false);
-                l.addView(k.more, new LinearLayout.LayoutParams(Ui.dp(c, 40), Ui.dp(c, 50)));
+                l.addView(k.more, new LinearLayout.LayoutParams(Ui.dp(c, 48), Ui.dp(c, 56)));
                 l.setTag(k);
                 v = l;
             } else k = (Holder) v.getTag();

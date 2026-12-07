@@ -138,9 +138,51 @@ public class Ui {
 
     interface Pick { void at(int i); }
 
+    /** A panel that rises from the bottom of the screen. */
     static void choose(Context c, String title, String[] items, final Pick then) {
-        new AlertDialog.Builder(c).setTitle(title).setItems(items, new DialogInterface.OnClickListener() {
-            public void onClick(DialogInterface d, int w) { then.at(w); }
-        }).show();
+        final android.app.Dialog d = new android.app.Dialog(c);
+        d.requestWindowFeature(android.view.Window.FEATURE_NO_TITLE);
+        LinearLayout box = box(c, true);
+        GradientDrawable bg = new GradientDrawable();
+        bg.setColor(PANEL);
+        float r = dp(c, 22);
+        bg.setCornerRadii(new float[]{r, r, r, r, 0, 0, 0, 0});
+        box.setBackground(bg);
+        box.setPadding(0, dp(c, 10), 0, dp(c, 10));
+        View grip = new View(c);
+        grip.setBackground(round(c, 0x66FFFFFF, 3));
+        LinearLayout.LayoutParams gp = new LinearLayout.LayoutParams(dp(c, 40), dp(c, 5));
+        gp.gravity = Gravity.CENTER_HORIZONTAL;
+        box.addView(grip, gp);
+        TextView t = line(c, title, 14, ACCENT);
+        t.setTypeface(Typeface.DEFAULT_BOLD);
+        t.setPadding(dp(c, 22), dp(c, 12), dp(c, 22), dp(c, 6));
+        box.addView(t);
+        final int max = (int) (c.getResources().getDisplayMetrics().heightPixels * 0.6f);
+        android.widget.ScrollView sv = new android.widget.ScrollView(c) {
+            @Override protected void onMeasure(int w, int h) {
+                super.onMeasure(w, MeasureSpec.makeMeasureSpec(max, MeasureSpec.AT_MOST));
+            }
+        };
+        LinearLayout list = box(c, true);
+        for (int i = 0; i < items.length; i++) {
+            final int n = i;
+            boolean danger = items[i].startsWith("Supprimer");
+            TextView row = text(c, items[i], 16, danger ? 0xFFFF8A80 : TEXT);
+            row.setPadding(dp(c, 22), dp(c, 14), dp(c, 22), dp(c, 14));
+            row.setOnClickListener(new View.OnClickListener() {
+                public void onClick(View v) { d.dismiss(); then.at(n); }
+            });
+            list.addView(row);
+        }
+        sv.addView(list);
+        box.addView(sv);
+        d.setContentView(box);
+        android.view.Window w = d.getWindow();
+        w.setBackgroundDrawable(new android.graphics.drawable.ColorDrawable(0));
+        w.setLayout(-1, -2);
+        w.setGravity(Gravity.BOTTOM);
+        w.setWindowAnimations(android.R.style.Animation_InputMethod);
+        d.show();
     }
 }
