@@ -188,7 +188,13 @@ public class MainActivity extends Base {
                         if (!picked.remove(r.song.id)) picked.add(r.song.id);
                         marked();
                     } else { open = r; show(); }
-                } else if (r.song != null) PlayerService.play(MainActivity.this, visible, visible.indexOf(r.song));
+                } else if (r.song != null) {
+                    PlayerService p = PlayerService.get();
+                    if (p != null && p.current() != null && p.current().id == r.song.id) {
+                        if (!p.isPlaying()) p.resume();
+                        startActivity(new Intent(MainActivity.this, PlayerActivity.class));
+                    } else PlayerService.play(MainActivity.this, visible, visible.indexOf(r.song));
+                }
                 else { open = r; show(); }
             }
         });

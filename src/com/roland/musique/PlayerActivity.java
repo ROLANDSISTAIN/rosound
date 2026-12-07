@@ -12,6 +12,7 @@ import android.os.Handler;
 import android.view.Gravity;
 import android.view.View;
 import android.view.WindowManager;
+import android.widget.FrameLayout;
 import android.widget.HorizontalScrollView;
 import android.widget.ImageButton;
 import android.widget.ImageView;
@@ -28,7 +29,11 @@ import java.util.List;
 public class PlayerActivity extends Base {
     private final Handler h = new Handler();
     private TextView title, artist, pos, dur, fav, sleep;
-    private ImageView cover;
+    private Disc disc;
+    private android.animation.ObjectAnimator spin;
+    private FrameLayout stage;
+    private TextView dots;
+    private int page;
     private SeekBar bar;
     private ImageButton play, shuffle, repeat;
     private ScrollView scroll;
@@ -51,12 +56,8 @@ public class PlayerActivity extends Base {
 
         LinearLayout head = Ui.box(this, false);
         head.setGravity(Gravity.CENTER_VERTICAL);
-        cover = new ImageView(this);
-        cover.setBackground(Ui.round(this, Ui.PANEL, 14));
-        cover.setClipToOutline(true);
-        head.addView(cover, new LinearLayout.LayoutParams(Ui.dp(this, 96), Ui.dp(this, 96)));
         LinearLayout t = Ui.box(this, true);
-        t.setPadding(Ui.dp(this, 12), 0, 0, 0);
+        t.setPadding(Ui.dp(this, 4), Ui.dp(this, 6), 0, Ui.dp(this, 6));
         title = Ui.text(this, "", 18, Ui.TEXT);
         title.setTypeface(Typeface.DEFAULT_BOLD);
         title.setMaxLines(3);
@@ -77,7 +78,39 @@ public class PlayerActivity extends Base {
         };
         scroll.setVerticalScrollBarEnabled(false);
         scroll.addView(words);
-        root.addView(scroll, new LinearLayout.LayoutParams(-1, 0, 1));
+
+        disc = new Disc(this);
+        spin = android.animation.ObjectAnimator.ofFloat(disc, "rotation", 0f, 360f);
+        spin.setDuration(9000);
+        spin.setRepeatCount(android.animation.ValueAnimator.INFINITE);
+        spin.setInterpolator(new android.view.animation.LinearInterpolator());
+        final FrameLayout.LayoutParams dp = new FrameLayout.LayoutParams(-1, -1);
+        dp.setMargins(Ui.dp(this, 14), Ui.dp(this, 14), Ui.dp(this, 14), Ui.dp(this, 14));
+        dp.gravity = Gravity.CENTER;
+        final android.view.GestureDetector pager = new android.view.GestureDetector(this,
+                new android.view.GestureDetector.SimpleOnGestureListener() {
+            @Override public boolean onFling(android.view.MotionEvent a, android.view.MotionEvent b, float vx, float vy) {
+                if (a == null || b == null) return false;
+                float dx = b.getX() - a.getX(), dy = b.getY() - a.getY();
+                if (Math.abs(dx) < Ui.dp(PlayerActivity.this, 70) || Math.abs(dx) < 2 * Math.abs(dy)) return false;
+                page(dx < 0 ? 1 : 0);      // slide to the left: lyrics; to the right: back to the disc
+                return true;
+            }
+        });
+        stage = new FrameLayout(this) {
+            @Override public boolean dispatchTouchEvent(android.view.MotionEvent e) {
+                pager.onTouchEvent(e);
+                return super.dispatchTouchEvent(e);
+            }
+        };
+        stage.addView(disc, dp);
+        stage.addView(scroll, new FrameLayout.LayoutParams(-1, -1));
+        scroll.setVisibility(View.GONE);
+        root.addView(stage, new LinearLayout.LayoutParams(-1, 0, 1));
+        dots = Ui.text(this, "●  ○", 12, Ui.ACCENT);
+        dots.setGravity(Gravity.CENTER);
+        dots.setPadding(0, Ui.dp(this, 4), 0, Ui.dp(this, 4));
+        root.addView(dots, new LinearLayout.LayoutParams(-1, -2));
 
         HorizontalScrollView hs = new HorizontalScrollView(this);
         hs.setHorizontalScrollBarEnabled(false);
@@ -170,6 +203,27 @@ public class PlayerActivity extends Base {
         c.addView(repeat);
         root.addView(c);
         setContentView(root);
+    }
+
+    private void page(int n) {
+        if (n == page) return;
+        page = n;
+        disc.setVisibility(n == 0 ? View.VISIBLE : View.GONE);
+        scroll.setVisibility(n == 1 ? View.VISIBLE : View.GONE);
+        dots.setText(n == 0 ? "●  ○" : "○  ●");
+        if (n == 1) scroll.post(new Runnable() {
+            public void run() {
+                if (active >= 0 && active < views.size())
+                    scroll.scrollTo(0, Math.max(0, views.get(active).getTop() + words.getTop() - scroll.getHeight() / 3));
+            }
+        });
+    }
+
+    private void spinning(boolean on) {
+        if (on) {
+            if (!spin.isStarted()) spin.start();
+            else if (spin.isPaused()) spin.resume();
+        } else if (spin.isRunning()) spin.pause();
     }
 
     private Song song() {
@@ -515,22 +569,13 @@ public class PlayerActivity extends Base {
                     shown = s.id;
                     title.setText(s.title);
                     artist.setText(s.artist);
-                    Bitmap b = Ui.art(PlayerActivity.this, s, 400);
-                    if (b != null) {
-                        cover.setScaleType(ImageView.ScaleType.CENTER_CROP);
-                        cover.setPadding(0, 0, 0, 0);
-                        cover.setImageBitmap(b);
-                    } else {
-                        cover.setScaleType(ImageView.ScaleType.FIT_CENTER);
-                        int pad = Ui.dp(PlayerActivity.this, 20);
-                        cover.setPadding(pad, pad, pad, pad);
-                        cover.setImageResource(R.drawable.ic_note);
-                    }
+                    disc.setCover(Ui.art(PlayerActivity.this, s, 600));
                     labels();
                     showLyrics(s);
                     if (!Lyrics.has(PlayerActivity.this, s.id)) search(s);
                 }
                 play.setImageResource(p.isPlaying() ? R.drawable.ic_pause : R.drawable.ic_play);
+                spinning(p.isPlaying());
                 bar.setMax(p.duration());
                 dur.setText(Ui.time(p.duration()));
                 if (!dragging) {
@@ -565,4 +610,5 @@ public class PlayerActivity extends Base {
 
     @Override protected void onResume() { super.onResume(); h.post(refresh); }
     @Override protected void onPause() { h.removeCallbacks(refresh); super.onPause(); }
+    @Override protected void onDestroy() { spin.cancel(); super.onDestroy(); }
 }
