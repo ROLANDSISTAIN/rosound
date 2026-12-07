@@ -519,6 +519,7 @@ public class MainActivity extends Base {
                 "Trier les titres",
                 "Nouvelle playlist",
                 "Actualiser la bibliothèque",
+                "Chercher les pochettes manquantes",
                 "Nettoyer les titres"}, new Ui.Pick() {
             public void at(int i) {
                 if (i == 0) {
@@ -540,7 +541,8 @@ public class MainActivity extends Base {
                     open = null;
                     reload();
                 }
-                else if (i == 4) cleanTitles();
+                else if (i == 4) fetchCovers();
+                else if (i == 5) cleanTitles();
             }
         });
     }
@@ -669,6 +671,35 @@ public class MainActivity extends Base {
     }
 
     private volatile boolean working;
+
+    private void fetchCovers() {
+        if (busy() || fetching) return;
+        working = true;
+        status.setVisibility(View.VISIBLE);
+        final List<Song> all = new ArrayList<Song>(Library.songs);
+        new Thread(new Runnable() {
+            public void run() {
+                int found = 0, done = 0, failures = 0;
+                for (Song s : all) {
+                    if (isDestroyed() || failures >= 5) break;
+                    done++;
+                    if (Ui.art(MainActivity.this, s, 128) != null) continue;
+                    progress("Pochettes : " + done + "/" + all.size() + ", " + found + " ajoutées (gardez l'appli ouverte)");
+                    try {
+                        if (Tools.fetchCover(MainActivity.this, s)) found++;
+                        failures = 0;
+                    } catch (Exception e) {
+                        failures++;
+                    }
+                    // The catalogue limits how often it can be asked.
+                    try { Thread.sleep(3100); } catch (InterruptedException ignored) { }
+                }
+                progress((failures >= 5 ? "Pochettes : arrêt (connexion ou limite). " : "Pochettes : terminé. ") + found + " ajoutées.");
+                working = false;
+                h.post(new Runnable() { public void run() { Ui.forget(); shown = -1; adapter.notifyDataSetChanged(); } });
+            }
+        }).start();
+    }
 
     private interface Chosen { void these(List<Integer> indexes); }
 
