@@ -200,14 +200,14 @@ public class MainActivity extends Base {
                 return true;
             }
         });
-        // Slide sideways on the list to move between the tabs (finger to the right = next tab).
+        // Slide sideways on the list to move between the tabs (finger to the left = next tab).
         final android.view.GestureDetector swipe = new android.view.GestureDetector(this,
                 new android.view.GestureDetector.SimpleOnGestureListener() {
             @Override public boolean onFling(android.view.MotionEvent a, android.view.MotionEvent b, float vx, float vy) {
                 if (a == null || b == null || picking || open != null) return false;
                 float dx = b.getX() - a.getX(), dy = b.getY() - a.getY();
                 if (Math.abs(dx) < Ui.dp(MainActivity.this, 80) || Math.abs(dx) < 2 * Math.abs(dy)) return false;
-                int next = Math.max(0, Math.min(TABS.length - 1, tab + (dx > 0 ? 1 : -1)));
+                int next = Math.max(0, Math.min(TABS.length - 1, tab + (dx < 0 ? 1 : -1)));
                 if (next != tab) { tab = next; show(); }
                 return true;
             }
@@ -513,9 +513,7 @@ public class MainActivity extends Base {
                 "Trier les titres",
                 "Nouvelle playlist",
                 "Actualiser la bibliothèque",
-                "Chercher les pochettes manquantes",
-                "Nettoyer les titres",
-                "Trouver les doublons"}, new Ui.Pick() {
+                "Nettoyer les titres"}, new Ui.Pick() {
             public void at(int i) {
                 if (i == 0) {
                     if (fetching) fetching = false; else fetchAll();
@@ -536,9 +534,7 @@ public class MainActivity extends Base {
                     open = null;
                     reload();
                 }
-                else if (i == 4) fetchCovers();
-                else if (i == 5) cleanTitles();
-                else if (i == 6) findDuplicates();
+                else if (i == 4) cleanTitles();
             }
         });
     }
@@ -667,35 +663,6 @@ public class MainActivity extends Base {
 
     private volatile boolean working;
 
-    private void fetchCovers() {
-        if (busy() || fetching) return;
-        working = true;
-        status.setVisibility(View.VISIBLE);
-        final List<Song> all = new ArrayList<Song>(Library.songs);
-        new Thread(new Runnable() {
-            public void run() {
-                int found = 0, done = 0, failures = 0;
-                for (Song s : all) {
-                    if (isDestroyed() || failures >= 5) break;
-                    done++;
-                    if (Ui.art(MainActivity.this, s, 128) != null) continue;
-                    progress("Pochettes : " + done + "/" + all.size() + ", " + found + " ajoutées (gardez l'appli ouverte)");
-                    try {
-                        if (Tools.fetchCover(MainActivity.this, s)) found++;
-                        failures = 0;
-                    } catch (Exception e) {
-                        failures++;
-                    }
-                    // The catalogue limits how often it can be asked.
-                    try { Thread.sleep(3100); } catch (InterruptedException ignored) { }
-                }
-                progress((failures >= 5 ? "Pochettes : arrêt (connexion ou limite). " : "Pochettes : terminé. ") + found + " ajoutées.");
-                working = false;
-                h.post(new Runnable() { public void run() { Ui.forget(); shown = -1; adapter.notifyDataSetChanged(); } });
-            }
-        }).start();
-    }
-
     private interface Chosen { void these(List<Integer> indexes); }
 
     private void tick(String title, String[] items, boolean all, String ok, final Chosen then) {
@@ -732,38 +699,6 @@ public class MainActivity extends Base {
                 open = null;
                 reload();
                 toast(picks.size() + " titres nettoyés");
-            }
-        });
-    }
-
-    private void findDuplicates() {
-        final List<List<Song>> groups = Tools.duplicates(Library.songs);
-        if (groups.isEmpty()) { toast("Aucun doublon trouvé"); return; }
-        final List<Song> flat = new ArrayList<Song>();
-        List<String> items = new ArrayList<String>();
-        int g = 0;
-        for (List<Song> l : groups) {
-            g++;
-            for (Song s : l) {
-                flat.add(s);
-                items.add("[" + g + "] " + s.title + "\n" + s.folder() + "  •  " + Ui.time(s.duration));
-            }
-        }
-        tick("Cochez les copies à SUPPRIMER", items.toArray(new String[0]), false, "Supprimer", new Chosen() {
-            public void these(List<Integer> picks) {
-                final List<Song> gone = new ArrayList<Song>();
-                for (int i : picks) gone.add(flat.get(i));
-                if (gone.isEmpty()) return;
-                for (List<Song> l : groups) if (gone.containsAll(l)) {
-                    toast("Gardez au moins une copie de « " + l.get(0).title + " »");
-                    return;
-                }
-                new AlertDialog.Builder(MainActivity.this)
-                        .setMessage("Supprimer définitivement " + gone.size() + " fichier(s) du téléphone ?")
-                        .setPositiveButton("Supprimer", new DialogInterface.OnClickListener() {
-                            public void onClick(DialogInterface d, int w) { delete(gone); }
-                        })
-                        .setNegativeButton("Annuler", null).show();
             }
         });
     }

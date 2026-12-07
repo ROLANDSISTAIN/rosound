@@ -50,64 +50,6 @@ public class Tools {
         try { o.write(data); } finally { o.close(); }
     }
 
-    // ---- covers -----------------------------------------------------------
-
-    /** Looks up the cover on the iTunes catalogue; returns false when no safe match exists. */
-    static boolean fetchCover(Context c, Song s) throws Exception {
-        String[] g = Lyrics.guess(s.title, s.artist);
-        String title = Clean.key(g[0]), artist = Clean.key(g[1]);
-        // Without an artist, a same-named song by someone else is too likely.
-        if (title.length() == 0 || artist.length() == 0) return false;
-        JSONArray a = new JSONObject(new String(get("https://itunes.apple.com/search?media=music&entity=song&limit=10&term="
-                + URLEncoder.encode(g[0] + " " + g[1], "UTF-8")), "UTF-8")).getJSONArray("results");
-        for (int i = 0; i < a.length(); i++) {
-            JSONObject o = a.getJSONObject(i);
-            String t = Clean.key(o.optString("trackName")), n = Clean.key(o.optString("artistName"));
-            String url = o.optString("artworkUrl100");
-            if (url.length() == 0 || t.length() == 0 || n.length() == 0) continue;
-            if (!(t.contains(title) || title.contains(t)) || !(n.contains(artist) || artist.contains(n))) continue;
-            byte[] img = get(url.replace("100x100", "600x600"));
-            if (BitmapFactory.decodeByteArray(img, 0, img.length) == null) continue;
-            File f = new File(c.getFilesDir(), "cover_" + s.id + ".jpg");
-            FileOutputStream out = new FileOutputStream(f);
-            out.write(img);
-            out.close();
-            Store.setCover(s.id, f.getAbsolutePath());
-            return true;
-        }
-        return false;
-    }
-
-    private static byte[] get(String url) throws Exception {
-        HttpURLConnection h = (HttpURLConnection) new URL(url).openConnection();
-        h.setConnectTimeout(12000);
-        h.setReadTimeout(20000);
-        try {
-            if (h.getResponseCode() != 200) throw new java.io.IOException("HTTP " + h.getResponseCode());
-            return bytes(h.getInputStream());
-        } finally {
-            h.disconnect();
-        }
-    }
-
-    // ---- duplicates -------------------------------------------------------
-
-    static List<List<Song>> duplicates(List<Song> songs) {
-        Map<String, List<List<Song>>> byName = new java.util.LinkedHashMap<String, List<List<Song>>>();
-        for (Song s : songs) {
-            String k = Clean.key(s.title) + "|" + Clean.key(s.artist);
-            if (Clean.key(s.title).length() == 0) continue;
-            if (!byName.containsKey(k)) byName.put(k, new ArrayList<List<Song>>());
-            List<Song> home = null;
-            for (List<Song> g : byName.get(k)) if (Math.abs(g.get(0).duration - s.duration) <= 3000) home = g;
-            if (home == null) { home = new ArrayList<Song>(); byName.get(k).add(home); }
-            home.add(s);
-        }
-        List<List<Song>> out = new ArrayList<List<Song>>();
-        for (List<List<Song>> l : byName.values()) for (List<Song> g : l) if (g.size() > 1) out.add(g);
-        return out;
-    }
-
     // ---- sharing ----------------------------------------------------------
 
     static void share(Context c, List<Song> songs) {
