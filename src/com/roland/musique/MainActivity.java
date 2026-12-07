@@ -103,6 +103,15 @@ public class MainActivity extends Base {
         TextView name = Ui.text(this, "RoSound", 24, Ui.ACCENT);
         name.setTypeface(Typeface.DEFAULT_BOLD);
         top.addView(name, new LinearLayout.LayoutParams(0, -2, 1));
+        ImageButton rand = Ui.button(this, R.drawable.ic_shuffle, 46, "Lecture aléatoire", new View.OnClickListener() {
+            public void onClick(View v) {
+                if (Library.songs.isEmpty()) return;
+                Store.put("shuffle", true);
+                PlayerService.play(MainActivity.this, Library.songs, (int) (Math.random() * Library.songs.size()));
+            }
+        });
+        rand.setColorFilter(Ui.ACCENT);
+        top.addView(rand);
         top.addView(Ui.chip(this, "Menu", new View.OnClickListener() {
             public void onClick(View v) { menu(); }
         }));
@@ -153,7 +162,7 @@ public class MainActivity extends Base {
         selection.addView(count);
         HorizontalScrollView ss = new HorizontalScrollView(this);
         LinearLayout actions = Ui.box(this, false);
-        String[] names = {"Tout cocher", "Playlist", "File d'attente", "Partager", "Annuler"};
+        String[] names = {"Tout cocher", "Playlist", "Supprimer", "File d'attente", "Partager", "Annuler"};
         for (int i = 0; i < names.length; i++) {
             final int n = i;
             actions.addView(Ui.chip(this, names[i], new View.OnClickListener() {
@@ -163,7 +172,6 @@ public class MainActivity extends Base {
         ss.addView(actions);
         selection.addView(ss);
         selection.setVisibility(View.GONE);
-        root.addView(selection);
 
         list = new ListView(this);
         list.setDivider(null);
@@ -184,11 +192,14 @@ public class MainActivity extends Base {
         });
         list.setOnItemLongClickListener(new AdapterView.OnItemLongClickListener() {
             public boolean onItemLongClick(AdapterView<?> a, View v, int pos, long id) {
-                if (!picking) options(rows.get(pos));
+                if (picking) return true;
+                Row r = rows.get(pos);
+                if (r.song != null) startSelection(r.song); else options(r);
                 return true;
             }
         });
         root.addView(list, new LinearLayout.LayoutParams(-1, 0, 1));
+        root.addView(selection);
 
         mini = Ui.box(this, false);
         mini.setBackgroundColor(Ui.PANEL);
@@ -429,6 +440,7 @@ public class MainActivity extends Base {
         Collections.addAll(items, "Lire ensuite", "Ajouter à la file d'attente",
                 Store.isFav(s.id) ? "Retirer des favoris" : "Ajouter aux favoris", "Ajouter à une playlist",
                 "Sélectionner plusieurs", "Partager", "Créer une sonnerie");
+        items.add("Supprimer la chanson");
         if (inPlaylist != null) items.add("Retirer de cette playlist");
         Ui.choose(this, s.title, items.toArray(new String[0]), new Ui.Pick() {
             public void at(int i) {
@@ -440,7 +452,8 @@ public class MainActivity extends Base {
                 else if (i == 4) startSelection(s);
                 else if (i == 5) Tools.share(MainActivity.this, Collections.singletonList(s));
                 else if (i == 6) startActivity(new Intent(MainActivity.this, RingtoneActivity.class).putExtra("id", s.id));
-                else if (i == 7) {
+                else if (i == 7) confirmDelete(Collections.singletonList(s));
+                else if (i == 8) {
                     List<Long> ids = Store.playlist(inPlaylist);
                     ids.remove(Long.valueOf(s.id));
                     Store.savePlaylist(inPlaylist, ids);
@@ -474,34 +487,22 @@ public class MainActivity extends Base {
     }
 
     private void menu() {
-        final boolean hide = Store.bool("hideVoice", true);
         Ui.choose(this, "Menu", new String[]{
-                "Tout lire en aléatoire",
                 fetching ? "Arrêter la recherche des paroles" : "Chercher toutes les paroles",
                 "Trier les titres",
                 "Nouvelle playlist",
-                hide ? "Afficher les audios WhatsApp et enregistrements" : "Masquer les audios WhatsApp et enregistrements",
                 "Actualiser la bibliothèque",
-                "Sélectionner plusieurs titres",
-                "Mode voiture",
                 "Chercher les pochettes manquantes",
                 "Nettoyer les titres",
-                "Trouver les doublons",
-                "Écrire les paroles dans les fichiers",
-                "Sauvegarder mes données",
-                "Restaurer une sauvegarde"}, new Ui.Pick() {
+                "Trouver les doublons"}, new Ui.Pick() {
             public void at(int i) {
-                if (i == 0 && !Library.songs.isEmpty()) {
-                    Store.put("shuffle", true);
-                    PlayerService.play(MainActivity.this, Library.songs,
-                            (int) (Math.random() * Library.songs.size()));
-                } else if (i == 1) {
+                if (i == 0) {
                     if (fetching) fetching = false; else fetchAll();
-                } else if (i == 2) {
+                } else if (i == 1) {
                     Ui.choose(MainActivity.this, "Trier par", SORTS, new Ui.Pick() {
                         public void at(int n) { Store.put("sort", n); tab = 0; open = null; show(); }
                     });
-                } else if (i == 3) {
+                } else if (i == 2) {
                     Ui.ask(MainActivity.this, "Nom de la playlist", "", false, new Ui.Text() {
                         public void done(String n) {
                             if (n.length() == 0 || Store.playlists().contains(n)) return;
@@ -509,26 +510,14 @@ public class MainActivity extends Base {
                             tab = 1; open = null; show();
                         }
                     });
-                } else if (i == 4) {
-                    Store.put("hideVoice", !hide);
-                    open = null;
-                    reload();
-                } else if (i == 5) {
+                } else if (i == 3) {
                     Ui.forget();
                     open = null;
                     reload();
                 }
-                else if (i == 6) startSelection(null);
-                else if (i == 7) startActivity(new Intent(MainActivity.this, CarActivity.class));
-                else if (i == 8) fetchCovers();
-                else if (i == 9) cleanTitles();
-                else if (i == 10) findDuplicates();
-                else if (i == 11) embedAll();
-                else if (i == 12) startActivityForResult(new Intent(Intent.ACTION_CREATE_DOCUMENT)
-                        .addCategory(Intent.CATEGORY_OPENABLE).setType("application/json")
-                        .putExtra(Intent.EXTRA_TITLE, "RoSound-mes-donnees.json"), 20);
-                else if (i == 13) startActivityForResult(new Intent(Intent.ACTION_OPEN_DOCUMENT)
-                        .addCategory(Intent.CATEGORY_OPENABLE).setType("*/*"), 21);
+                else if (i == 4) fetchCovers();
+                else if (i == 5) cleanTitles();
+                else if (i == 6) findDuplicates();
             }
         });
     }
@@ -602,7 +591,7 @@ public class MainActivity extends Base {
             marked();
             return;
         }
-        if (n == 4) { endSelection(); return; }
+        if (n == 5) { endSelection(); return; }
         final List<Song> songs = Library.fromIds(new ArrayList<Long>(picked));
         if (songs.isEmpty()) { toast("Cochez au moins un titre"); return; }
         if (n == 1) {
@@ -618,11 +607,24 @@ public class MainActivity extends Base {
                 }
             });
         } else if (n == 2) {
+            confirmDelete(songs);
+        } else if (n == 3) {
             PlayerService p = PlayerService.get();
             if (p != null) for (Song s : songs) p.addToQueue(s.id);
             toast(songs.size() + " titres ajoutés à la file");
             endSelection();
         } else Tools.share(this, songs);
+    }
+
+    private void confirmDelete(final List<Song> songs) {
+        String what = songs.size() == 1 ? "« " + songs.get(0).title + " »" : songs.size() + " chansons";
+        new AlertDialog.Builder(this)
+                .setTitle("Supprimer ?")
+                .setMessage(what + " seront supprimées définitivement du téléphone.")
+                .setPositiveButton("Supprimer", new DialogInterface.OnClickListener() {
+                    public void onClick(DialogInterface d, int w) { delete(songs); }
+                })
+                .setNegativeButton("Annuler", null).show();
     }
 
     private void addAll(String name, List<Song> songs) {
@@ -747,78 +749,18 @@ public class MainActivity extends Base {
 
     private void delete(final List<Song> gone) {
         List<Uri> uris = new ArrayList<Uri>();
-        for (Song s : gone) uris.add(s.uri());
-        withAccess(uris, true, new Runnable() {
+        for (Song x : gone) uris.add(x.uri());
+        deleteFiles(uris, new Runnable() {
             public void run() {
-                if (Build.VERSION.SDK_INT < 30) for (Song s : gone)
-                    try { getContentResolver().delete(s.uri(), null, null); } catch (Exception ignored) { }
                 List<Long> ids = new ArrayList<Long>();
-                for (Song s : gone) ids.add(s.id);
+                for (Song x : gone) ids.add(x.id);
                 if (PlayerService.get() != null) PlayerService.get().forget(ids);
                 open = null;
+                if (picking) endSelection();
                 reload();
-                toast("Doublons supprimés");
+                toast(gone.size() == 1 ? "Chanson supprimée" : gone.size() + " chansons supprimées");
             }
         });
-    }
-
-    private void embedAll() {
-        if (busy() || fetching) return;
-        final List<Song> todo = new ArrayList<Song>();
-        for (Song s : Library.songs)
-            if (Lyrics.has(this, s.id) && s.path != null && s.path.toLowerCase(Locale.ROOT).endsWith(".mp3")) todo.add(s);
-        if (todo.isEmpty()) { toast("Aucun MP3 avec des paroles. Cherchez d'abord les paroles."); return; }
-        new AlertDialog.Builder(this)
-                .setMessage("Les paroles seront écrites dans " + todo.size() + " fichiers MP3. Vos fichiers seront modifiés. "
-                        + "Gardez l'application ouverte pendant l'opération.")
-                .setPositiveButton("Continuer", new DialogInterface.OnClickListener() {
-                    public void onClick(DialogInterface d, int w) {
-                        List<Uri> uris = new ArrayList<Uri>();
-                        for (Song s : todo) uris.add(s.uri());
-                        withAccess(uris, false, new Runnable() { public void run() { write(todo); } });
-                    }
-                })
-                .setNegativeButton("Annuler", null).show();
-    }
-
-    private void write(final List<Song> todo) {
-        working = true;
-        status.setVisibility(View.VISIBLE);
-        new Thread(new Runnable() {
-            public void run() {
-                int ok = 0, skipped = 0, done = 0;
-                for (Song s : todo) {
-                    try {
-                        Tools.embed(getApplicationContext(), s, Lyrics.load(MainActivity.this, s.id));
-                        ok++;
-                    } catch (Throwable e) {
-                        skipped++;
-                    }
-                    progress("Écriture : " + (++done) + "/" + todo.size());
-                }
-                progress("Paroles écrites dans " + ok + " fichiers, " + skipped + " laissés tels quels.");
-                working = false;
-            }
-        }).start();
-    }
-
-    @Override protected void onActivityResult(int code, int result, Intent data) {
-        if (code != 20 && code != 21) { super.onActivityResult(code, result, data); return; }
-        if (result != RESULT_OK || data == null) return;
-        try {
-            if (code == 20) {
-                Tools.backup(this, data.getData());
-                toast("Sauvegarde enregistrée");
-            } else {
-                int n = Tools.restore(this, data.getData());
-                Ui.forget();
-                open = null;
-                reload();
-                toast(n + " chansons reconnues et restaurées");
-            }
-        } catch (Exception e) {
-            toast("Échec : " + e.getMessage());
-        }
     }
 
     // ---- mini player ------------------------------------------------------

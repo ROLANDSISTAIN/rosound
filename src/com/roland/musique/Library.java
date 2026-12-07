@@ -18,7 +18,7 @@ public class Library {
         Store.init(c);
         List<Song> found = new ArrayList<Song>();
         Map<Long, Song> map = new HashMap<Long, Song>();
-        boolean hide = Store.bool("hideVoice", true);
+        boolean hide = true;
         JSONObject edits = Store.allEdits();
         String[] cols = {"_id", "title", "artist", "album", "album_id", "duration", "_data", "date_added"};
         Cursor cur = null;

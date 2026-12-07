@@ -43,11 +43,60 @@ public class Base extends Activity {
         } else then.run();
     }
 
+    private List<Uri> left;
+    private Runnable afterDelete;
+
+    /** Deletes files; done runs once they are gone. */
+    protected void deleteFiles(final List<Uri> files, final Runnable done) {
+        if (Build.VERSION.SDK_INT >= 30) { withAccess(files, true, done); return; }
+        if (Build.VERSION.SDK_INT == 29) {
+            left = new java.util.ArrayList<Uri>(files);
+            afterDelete = done;
+            deleteNext();
+            return;
+        }
+        withAccess(files, true, new Runnable() {
+            public void run() {
+                for (Uri u : files) try { getContentResolver().delete(u, null, null); } catch (Exception ignored) { }
+                done.run();
+            }
+        });
+    }
+
+    /** Android 10 asks the user once per file, through the exception's own dialog. */
+    private void deleteNext() {
+        while (left != null && !left.isEmpty()) {
+            Uri u = left.get(0);
+            try {
+                getContentResolver().delete(u, null, null);
+                left.remove(0);
+            } catch (SecurityException e) {
+                try {
+                    Object action = e.getClass().getMethod("getUserAction").invoke(e);
+                    PendingIntent pi = (PendingIntent) action.getClass().getMethod("getActionIntent").invoke(action);
+                    startIntentSenderForResult(pi.getIntentSender(), 91, null, 0, 0, 0);
+                    return;
+                } catch (Exception x) {
+                    left = null;
+                    toast("Suppression refusée par Android");
+                    return;
+                }
+            } catch (Exception e) {
+                left.remove(0);
+            }
+        }
+        if (afterDelete != null) afterDelete.run();
+    }
+
     @Override public void onRequestPermissionsResult(int code, String[] p, int[] g) {
         if (code == ACCESS && pending != null && g.length > 0 && g[0] == PackageManager.PERMISSION_GRANTED) pending.run();
     }
 
     @Override protected void onActivityResult(int code, int result, Intent data) {
         if (code == ACCESS && result == RESULT_OK && pending != null) pending.run();
+        if (code == 91) {
+            if (result == RESULT_OK && left != null && !left.isEmpty()) { left.remove(0); deleteNext(); }
+            else toast("Suppression annulée");
+        }
     }
 }

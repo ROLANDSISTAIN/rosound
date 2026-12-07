@@ -114,9 +114,6 @@ public class PlayerActivity extends Base {
                 if (s != null) startActivity(new Intent(PlayerActivity.this, RingtoneActivity.class).putExtra("id", s.id));
             }
         }));
-        chips.addView(Ui.chip(this, "Mode voiture", new View.OnClickListener() {
-            public void onClick(View v) { startActivity(new Intent(PlayerActivity.this, CarActivity.class)); }
-        }));
         chips.addView(Ui.chip(this, "Modifier infos", new View.OnClickListener() {
             public void onClick(View v) { edit(); }
         }));
@@ -280,8 +277,7 @@ public class PlayerActivity extends Base {
     private void lyricsMenu() {
         final Song s = song();
         if (s == null) return;
-        Ui.choose(this, "Paroles", new String[]{"Chercher sur Internet", "Écrire ou coller à la main", "Supprimer",
-                "Écrire dans le fichier MP3"},
+        Ui.choose(this, "Paroles", new String[]{"Chercher sur Internet", "Écrire ou coller à la main", "Supprimer"},
                 new Ui.Pick() {
                     public void at(int i) {
                         if (i == 0) search(s);
@@ -290,8 +286,7 @@ public class PlayerActivity extends Base {
                             Ui.ask(PlayerActivity.this, s.title, old == null ? "" : old, true, new Ui.Text() {
                                 public void done(String v) { Lyrics.save(PlayerActivity.this, s.id, v); shown = -1; }
                             });
-                        } else if (i == 3) embed(s);
-                        else {
+                        } else {
                             Lyrics.save(PlayerActivity.this, s.id, null);
                             if (shown == s.id) showLyrics(s);
                         }
@@ -318,21 +313,6 @@ public class PlayerActivity extends Base {
         });
         area.setOnTouchListener(new View.OnTouchListener() {
             public boolean onTouch(View v, android.view.MotionEvent e) { return g.onTouchEvent(e); }
-        });
-    }
-
-    private void embed(final Song s) {
-        final String text = Lyrics.load(this, s.id);
-        if (text == null) { toast("Pas encore de paroles pour ce titre"); return; }
-        withAccess(java.util.Collections.singletonList(s.uri()), false, new Runnable() {
-            public void run() {
-                try {
-                    Tools.embed(getApplicationContext(), s, text);
-                    toast("Paroles écrites dans le fichier");
-                } catch (Throwable e) {
-                    toast("Fichier laissé tel quel : " + e.getMessage());
-                }
-            }
         });
     }
 
