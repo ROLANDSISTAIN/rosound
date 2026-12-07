@@ -57,6 +57,7 @@ public class MainActivity extends Base {
     private Row open;                        // group being browsed
     private String query = "";
     private LinearLayout tabs, mini;
+    private HorizontalScrollView tabScroll;
     private TextView header, miniTitle, miniArtist, status;
     private ImageView miniArt;
     private ImageButton miniPlay;
@@ -136,6 +137,7 @@ public class MainActivity extends Base {
         root.setFocusableInTouchMode(true);
 
         HorizontalScrollView hs = new HorizontalScrollView(this);
+        tabScroll = hs;
         hs.setHorizontalScrollBarEnabled(false);
         tabs = Ui.box(this, false);
         tabs.setPadding(Ui.dp(this, 6), Ui.dp(this, 6), Ui.dp(this, 6), 0);
@@ -197,6 +199,21 @@ public class MainActivity extends Base {
                 if (r.song != null) startSelection(r.song); else options(r);
                 return true;
             }
+        });
+        // Slide sideways on the list to move between the tabs (finger to the right = next tab).
+        final android.view.GestureDetector swipe = new android.view.GestureDetector(this,
+                new android.view.GestureDetector.SimpleOnGestureListener() {
+            @Override public boolean onFling(android.view.MotionEvent a, android.view.MotionEvent b, float vx, float vy) {
+                if (a == null || b == null || picking || open != null) return false;
+                float dx = b.getX() - a.getX(), dy = b.getY() - a.getY();
+                if (Math.abs(dx) < Ui.dp(MainActivity.this, 80) || Math.abs(dx) < 2 * Math.abs(dy)) return false;
+                int next = Math.max(0, Math.min(TABS.length - 1, tab + (dx > 0 ? 1 : -1)));
+                if (next != tab) { tab = next; show(); }
+                return true;
+            }
+        });
+        list.setOnTouchListener(new View.OnTouchListener() {
+            public boolean onTouch(View v, android.view.MotionEvent e) { swipe.onTouchEvent(e); return false; }
         });
         root.addView(list, new LinearLayout.LayoutParams(-1, 0, 1));
         root.addView(selection);
@@ -289,6 +306,10 @@ public class MainActivity extends Base {
             t.setTextColor(i == tab ? Ui.BG : Ui.TEXT);
             t.setBackground(Ui.round(this, i == tab ? Ui.ACCENT : Ui.PANEL, 20));
         }
+        final View chosen = tabs.getChildAt(tab);
+        tabScroll.post(new Runnable() {
+            public void run() { tabScroll.smoothScrollTo(Math.max(0, chosen.getLeft() - Ui.dp(MainActivity.this, 40)), 0); }
+        });
         rows.clear();
         visible.clear();
         String q = query.toLowerCase(Locale.getDefault()).trim();
