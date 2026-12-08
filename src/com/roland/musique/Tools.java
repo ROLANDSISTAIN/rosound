@@ -90,6 +90,24 @@ public class Tools {
         }
     }
 
+    // ---- duplicates -------------------------------------------------------
+
+    static List<List<Song>> duplicates(List<Song> songs) {
+        Map<String, List<List<Song>>> byName = new java.util.LinkedHashMap<String, List<List<Song>>>();
+        for (Song s : songs) {
+            String k = Clean.key(s.title) + "|" + Clean.key(s.artist);
+            if (Clean.key(s.title).length() == 0) continue;
+            if (!byName.containsKey(k)) byName.put(k, new ArrayList<List<Song>>());
+            List<Song> home = null;
+            for (List<Song> g : byName.get(k)) if (Math.abs(g.get(0).duration - s.duration) <= 3000) home = g;
+            if (home == null) { home = new ArrayList<Song>(); byName.get(k).add(home); }
+            home.add(s);
+        }
+        List<List<Song>> out = new ArrayList<List<Song>>();
+        for (List<List<Song>> l : byName.values()) for (List<Song> g : l) if (g.size() > 1) out.add(g);
+        return out;
+    }
+
     // ---- sharing ----------------------------------------------------------
 
     static void share(Context c, List<Song> songs) {

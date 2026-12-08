@@ -240,6 +240,7 @@ public class PlayerService extends Service {
         if (eq != null) { eq.release(); eq = null; }
         saveQueue();
         if (s == null) { playing = false; updateAll(); return; }
+        Fetcher.now(this, s);          // get the lyrics now, so they are there offline later
         final MediaPlayer p = new MediaPlayer();
         player = p;
         playing = autoplay && requestFocus();

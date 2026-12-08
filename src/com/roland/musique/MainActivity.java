@@ -599,7 +599,8 @@ public class MainActivity extends Base {
                 "Nouvelle playlist",
                 "Actualiser la bibliothèque",
                 "Chercher les pochettes manquantes",
-                "Nettoyer les titres"}, new Ui.Pick() {
+                "Nettoyer les titres",
+                "Trouver les doublons"}, new Ui.Pick() {
             public void at(int i) {
                 if (i == 0) {
                     if (fetching) fetching = false; else fetchAll();
@@ -622,6 +623,7 @@ public class MainActivity extends Base {
                 }
                 else if (i == 4) fetchCovers();
                 else if (i == 5) cleanTitles();
+                else if (i == 6) findDuplicates();
             }
         });
     }
@@ -820,6 +822,56 @@ public class MainActivity extends Base {
         });
     }
 
+    /** The copy to keep: no "(1)" or "copy" in its name, then the shortest name. */
+    private static int keeper(List<Song> group) {
+        int best = 0, bestScore = Integer.MAX_VALUE;
+        for (int i = 0; i < group.size(); i++) {
+            String p = group.get(i).path == null ? "" : group.get(i).path;
+            String name = p.substring(p.lastIndexOf('/') + 1).toLowerCase(Locale.ROOT);
+            int score = name.length() + (name.matches(".*\\(\\d+\\).*|.*cop(y|ie).*") ? 1000 : 0);
+            if (score < bestScore) { bestScore = score; best = i; }
+        }
+        return best;
+    }
+
+    private void findDuplicates() {
+        final List<List<Song>> groups = Tools.duplicates(Library.songs);
+        if (groups.isEmpty()) { toast("Aucun doublon trouvé"); return; }
+        final List<Song> flat = new ArrayList<Song>();
+        List<String> items = new ArrayList<String>();
+        List<Boolean> ticks = new ArrayList<Boolean>();
+        int g = 0;
+        for (List<Song> l : groups) {
+            g++;
+            int keep = keeper(l);
+            for (int i = 0; i < l.size(); i++) {
+                Song s = l.get(i);
+                flat.add(s);
+                items.add("[" + g + "] " + s.title + (i == keep ? "   (gardée)" : "") + "\n" + s.folder() + "  •  " + Ui.time(s.duration));
+                ticks.add(i != keep);
+            }
+        }
+        final boolean[] on = new boolean[flat.size()];
+        for (int i = 0; i < on.length; i++) on[i] = ticks.get(i);
+        new AlertDialog.Builder(this).setTitle(groups.size() + " doublons : les copies cochées seront supprimées")
+                .setMultiChoiceItems(items.toArray(new String[0]), on, new DialogInterface.OnMultiChoiceClickListener() {
+                    public void onClick(DialogInterface d, int i, boolean checked) { on[i] = checked; }
+                })
+                .setPositiveButton("Supprimer", new DialogInterface.OnClickListener() {
+                    public void onClick(DialogInterface d, int w) {
+                        final List<Song> gone = new ArrayList<Song>();
+                        for (int i = 0; i < on.length; i++) if (on[i]) gone.add(flat.get(i));
+                        if (gone.isEmpty()) return;
+                        for (List<Song> l : groups) if (gone.containsAll(l)) {
+                            toast("Gardez au moins une copie de « " + l.get(0).title + " »");
+                            return;
+                        }
+                        confirmDelete(gone);
+                    }
+                })
+                .setNegativeButton("Annuler", null).show();
+    }
+
     private void delete(final List<Song> gone) {
         List<Uri> uris = new ArrayList<Uri>();
         for (Song x : gone) uris.add(x.uri());
@@ -860,7 +912,7 @@ public class MainActivity extends Base {
     @Override protected void onResume() {
         super.onResume();
         shown = -1;
-        if (!Library.songs.isEmpty()) { PlayerService.ensure(this); show(); }
+        if (!Library.songs.isEmpty()) { PlayerService.ensure(this); show(); Fetcher.all(this); }
         h.post(refresh);
     }
 
