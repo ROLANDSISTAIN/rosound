@@ -186,7 +186,9 @@ public class MainActivity extends Base {
         list.setOnScrollListener(new android.widget.AbsListView.OnScrollListener() {
             public void onScrollStateChanged(android.widget.AbsListView v, int state) { }
             public void onScroll(android.widget.AbsListView v, int first, int visible, int total) {
-                if (index.getVisibility() == View.VISIBLE && first < rows.size()) index.current(letter(rows.get(first)));
+                // Android calls this as soon as it is set, before the index exists.
+                if (index != null && index.getVisibility() == View.VISIBLE && first >= 0 && first < rows.size())
+                    index.current(letter(rows.get(first)));
             }
         });
         list.setOnItemClickListener(new AdapterView.OnItemClickListener() {
