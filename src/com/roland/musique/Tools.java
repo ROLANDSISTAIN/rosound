@@ -93,18 +93,32 @@ public class Tools {
     // ---- duplicates -------------------------------------------------------
 
     static List<List<Song>> duplicates(List<Song> songs) {
-        Map<String, List<List<Song>>> byName = new java.util.LinkedHashMap<String, List<List<Song>>>();
+        Map<String, List<Song>> byName = new java.util.LinkedHashMap<String, List<Song>>();
         for (Song s : songs) {
-            String k = Clean.key(s.title) + "|" + Clean.key(s.artist);
-            if (Clean.key(s.title).length() == 0) continue;
-            if (!byName.containsKey(k)) byName.put(k, new ArrayList<List<Song>>());
-            List<Song> home = null;
-            for (List<Song> g : byName.get(k)) if (Math.abs(g.get(0).duration - s.duration) <= 3000) home = g;
-            if (home == null) { home = new ArrayList<Song>(); byName.get(k).add(home); }
-            home.add(s);
+            String title = Clean.key(s.title);
+            if (title.length() == 0) continue;
+            String k = title + "|" + Clean.key(s.artist);
+            if (!byName.containsKey(k)) byName.put(k, new ArrayList<Song>());
+            byName.get(k).add(s);
         }
         List<List<Song>> out = new ArrayList<List<Song>>();
-        for (List<List<Song>> l : byName.values()) for (List<Song> g : l) if (g.size() > 1) out.add(g);
+        for (List<Song> same : byName.values()) {
+            if (same.size() < 2) continue;
+            List<List<Song>> groups = new ArrayList<List<Song>>();
+            List<Song> unknown = new ArrayList<Song>();
+            for (Song s : same) {
+                // A file whose length is unknown (0:00) cannot be compared by length: it joins the title's group.
+                if (s.duration <= 0) { unknown.add(s); continue; }
+                List<Song> home = null;
+                for (List<Song> g : groups) if (Math.abs(g.get(0).duration - s.duration) <= 3000) home = g;
+                if (home == null) { home = new ArrayList<Song>(); groups.add(home); }
+                home.add(s);
+            }
+            if (!unknown.isEmpty()) {
+                if (groups.isEmpty()) groups.add(unknown); else groups.get(0).addAll(unknown);
+            }
+            for (List<Song> g : groups) if (g.size() > 1) out.add(g);
+        }
         return out;
     }
 

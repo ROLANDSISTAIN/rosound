@@ -57,7 +57,7 @@ public class MainActivity extends Base {
     private int tab = 0;
     private Row open;                        // group being browsed
     private String query = "";
-    private LinearLayout tabs, mini;
+    private LinearLayout tabs, mini, playBar;
     private HorizontalScrollView tabScroll;
     private TextView header, miniTitle, miniArtist, status;
     private ImageView miniArt;
@@ -161,6 +161,19 @@ public class MainActivity extends Base {
         status.setPadding(Ui.dp(this, 16), 0, Ui.dp(this, 16), Ui.dp(this, 4));
         status.setVisibility(View.GONE);
         root.addView(status);
+        playBar = Ui.box(this, false);
+        playBar.setPadding(Ui.dp(this, 10), 0, Ui.dp(this, 10), Ui.dp(this, 2));
+        playBar.addView(Ui.chip(this, "▶  Tout lire", new View.OnClickListener() {
+            public void onClick(View v) { playAll(false); }
+        }));
+        TextView rnd = Ui.chip(this, "Lecture aléatoire", new View.OnClickListener() {
+            public void onClick(View v) { playAll(true); }
+        });
+        rnd.setTextColor(Ui.BG);
+        rnd.setBackground(Ui.round(this, Ui.ACCENT, 20));
+        playBar.addView(rnd);
+        playBar.setVisibility(View.GONE);
+        root.addView(playBar);
 
         selection = Ui.box(this, true);
         count = Ui.text(this, "", 14, Ui.ACCENT);
@@ -398,6 +411,7 @@ public class MainActivity extends Base {
                 if (match(q, e.getKey())) rows.add(group(e.getKey(), e.getValue(), null));
             header.setText(rows.size() + " " + TABS[tab].toLowerCase(Locale.getDefault()));
         }
+        playBar.setVisibility(open != null && !picking ? View.VISIBLE : View.GONE);
         adapter.notifyDataSetChanged();
         refreshIndex();
     }
@@ -669,6 +683,13 @@ public class MainActivity extends Base {
 
     // ---- selection ----------------------------------------------------------
 
+    /** Plays what is shown (a playlist, an artist, an album…), in order or shuffled. */
+    private void playAll(boolean random) {
+        if (visible.isEmpty()) { toast("Aucune chanson ici"); return; }
+        Store.put("shuffle", random);
+        PlayerService.play(this, visible, random ? (int) (Math.random() * visible.size()) : 0);
+    }
+
     private void startSelection(Song first) {
         picking = true;
         picked.clear();
@@ -822,14 +843,16 @@ public class MainActivity extends Base {
         });
     }
 
-    /** The copy to keep: no "(1)" or "copy" in its name, then the shortest name. */
+    /** The copy to keep: one with a known length, no "(1)" or "copy" in its name, then the biggest file. */
     private static int keeper(List<Song> group) {
         int best = 0, bestScore = Integer.MAX_VALUE;
         for (int i = 0; i < group.size(); i++) {
-            String p = group.get(i).path == null ? "" : group.get(i).path;
+            Song s = group.get(i);
+            String p = s.path == null ? "" : s.path;
             String name = p.substring(p.lastIndexOf('/') + 1).toLowerCase(Locale.ROOT);
-            int score = name.length() + (name.matches(".*\\(\\d+\\).*|.*cop(y|ie).*") ? 1000 : 0);
-            if (score < bestScore) { bestScore = score; best = i; }
+            int score = name.length() + (name.matches(".*\\(\\d+\\).*|.*cop(y|ie).*") ? 1000 : 0)
+                    + (s.duration <= 0 ? 5000 : 0);
+            if (score < bestScore || score == bestScore && s.size > group.get(best).size) { bestScore = score; best = i; }
         }
         return best;
     }
@@ -847,7 +870,9 @@ public class MainActivity extends Base {
             for (int i = 0; i < l.size(); i++) {
                 Song s = l.get(i);
                 flat.add(s);
-                items.add("[" + g + "] " + s.title + (i == keep ? "   (gardée)" : "") + "\n" + s.folder() + "  •  " + Ui.time(s.duration));
+                items.add("[" + g + "] " + s.title + (i == keep ? "   (gardée)" : "") + "\n" + s.folder() + "  •  "
+                        + (s.duration <= 0 ? "durée inconnue" : Ui.time(s.duration)) + "  •  "
+                        + android.text.format.Formatter.formatShortFileSize(this, s.size));
                 ticks.add(i != keep);
             }
         }

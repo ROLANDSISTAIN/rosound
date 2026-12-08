@@ -5,7 +5,7 @@ import android.net.Uri;
 import android.provider.MediaStore;
 
 public class Song {
-    public long id, albumId, duration, added;
+    public long id, albumId, duration, added, size;
     public String title, artist, album, path;
     public Uri uri() { return ContentUris.withAppendedId(MediaStore.Audio.Media.EXTERNAL_CONTENT_URI, id); }
     public String folder() {

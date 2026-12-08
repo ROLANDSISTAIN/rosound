@@ -20,7 +20,7 @@ public class Library {
         Map<Long, Song> map = new HashMap<Long, Song>();
         boolean hide = true;
         JSONObject edits = Store.allEdits();
-        String[] cols = {"_id", "title", "artist", "album", "album_id", "duration", "_data", "date_added"};
+        String[] cols = {"_id", "title", "artist", "album", "album_id", "duration", "_data", "date_added", "_size"};
         Cursor cur = null;
         try {
             cur = c.getContentResolver().query(MediaStore.Audio.Media.EXTERNAL_CONTENT_URI, cols, null, null,
@@ -35,6 +35,7 @@ public class Library {
                 s.duration = cur.getLong(5);
                 s.path = cur.getString(6);
                 s.added = cur.getLong(7);
+                s.size = cur.getLong(8);
                 JSONObject e = edits.optJSONObject("" + s.id);
                 if (e != null) {
                     s.title = e.optString("title", s.title);

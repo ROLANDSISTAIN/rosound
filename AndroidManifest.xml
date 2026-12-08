@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="com.roland.musique" android:versionCode="16" android:versionName="2.13">
+<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="com.roland.musique" android:versionCode="17" android:versionName="2.14">
   <uses-sdk android:minSdkVersion="23" android:targetSdkVersion="33"/>
   <uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE" android:maxSdkVersion="32"/>
   <uses-permission android:name="android.permission.WRITE_EXTERNAL_STORAGE" android:maxSdkVersion="28"/>

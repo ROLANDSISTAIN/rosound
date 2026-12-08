@@ -5,7 +5,7 @@ import java.util.Locale;
 /** Gentle title cleaning: removes download clutter, keeps (Remix), (feat. …), (Live)… */
 public class Clean {
     private static final String JUNK = "(official|officiel|video|vidéo|audio|clip|lyrics?|paroles|visuali[sz]er|download|"
-            + "\\bmp3\\b|\\bhd\\b|\\b4k\\b|\\b(128|192|320)\\s?kbps|\\.(com|net|org|info|ng|tg|ci)\\b|www\\.)";
+            + "\\bmp3\\b|\\bhd\\b|\\b4k\\b|\\b\\d{2,3}\\s?k(bps)?\\b|\\.(com|net|org|info|ng|tg|ci)\\b|www\\.)";
     private static final String SITE = "(?i)\\b(www\\.)?[a-z0-9-]*[a-z][a-z0-9-]*\\.(com|net|org|info|ng|tg|ci)(\\.[a-z]{2})?\\b";
 
     public static String title(String s) {
